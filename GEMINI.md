@@ -232,3 +232,9 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
      - 상단 중앙 고화질 비율 유지 썸네일 + 단정한 1px 카드 테두리
      - 하단 파일명(Bold), 해상도(`4000 × 3000`), 용량(`3.2 MB`), 안내 문구를
      하나의 완성된 일체형 프리뷰 카드 위젯으로 정갈하게 렌더링할 것.
+
+### ⚙️ EasyInstall 설치 빌더의 타 프로젝트 --register 누락 결함 및 EasyZip 표준 파이프라인 준수 원칙
+- **실제 실수**: `easyinstall` 빌더의 소스 코드(`InstallerWizard.cpp`, `Uninstaller.cpp`)에서 `if (lowerMain == L"easyzip.exe")`로 하드코딩되어 있어, `EasyPicSetup.exe`를 설치했을 때 설치 시 `--register`와 삭제 시 `--unregister`가 전혀 실행되지 않아 셸 확장 DLL이 등록되지 않고 "설치해도 변한 게 없다"는 치명적 문제 발생.
+- **방지 원칙**:
+  1. `easyinstall` 설치 빌더는 특정 프로젝트명에 종속되지 않고, 메타데이터의 `mainExeName`에 대해 설치 시 `"<mainExe>" --register`, 삭제 시 `"<mainExe>" --unregister`를 100% 자동 실행하도록 범용화 파이프라인을 유지할 것.
+  2. 모든 셸 확장을 사용하는 프로젝트는 `easyzip` 표준처럼 `FileAssociation.cpp`에 `RegisterShellExtensionDll(bool reg)`를 완비하여, `DllRegisterServer` / `DllUnregisterServer` 직접 호출과 레지스트리 보강을 일원화할 것.

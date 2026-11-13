@@ -87,6 +87,22 @@ static bool DeleteRegKeyRecursive(HKEY hRoot, const std::wstring& subKey) {
     return RegDeleteTreeW(hRoot, subKey.c_str()) == ERROR_SUCCESS;
 }
 
+static void RegisterShellExtensionDll(bool reg) {
+    std::wstring exeDir = FileAssociation::GetExecutableDir();
+    std::wstring dllPath = exeDir + L"\\EasyPicShell.dll";
+    if (!PathFileExistsW(dllPath.c_str())) return;
+
+    HMODULE hDll = LoadLibraryW(dllPath.c_str());
+    if (hDll) {
+        typedef HRESULT(STDAPICALLTYPE* LPFNREG)();
+        LPFNREG pfn = (LPFNREG)GetProcAddress(hDll, reg ? "DllRegisterServer" : "DllUnregisterServer");
+        if (pfn) {
+            pfn();
+        }
+        FreeLibrary(hDll);
+    }
+}
+
 bool FileAssociation::RegisterShellContextMenu() {
     std::wstring exePath = GetExecutablePath();
     std::wstring exeDir = GetExecutableDir();
@@ -95,7 +111,10 @@ bool FileAssociation::RegisterShellContextMenu() {
     std::wstring dllPath = exeDir + L"\\EasyPicShell.dll";
     const wchar_t* clsidStr = L"{C6362C0B-9764-4CE1-B34D-EA5970696301}";
 
-    // 1. EasyPicShell.dll COM InProcServer 등록 (탐색기 우클릭 메뉴 썸네일 미리보기)
+    // 1. EasyPicShell.dll DllRegisterServer 명시적 실행 (easyzip 표준)
+    RegisterShellExtensionDll(true);
+
+    // 2. EasyPicShell.dll COM InProcServer 레지스트리 보강 (탐색기 우클릭 메뉴 썸네일 미리보기)
     if (PathFileExistsW(dllPath.c_str())) {
         std::wstring clsidKey = std::wstring(L"Software\\Classes\\CLSID\\") + clsidStr;
         SetRegValueString(HKEY_CURRENT_USER, clsidKey, L"", L"EasyPic Shell Context Menu");
@@ -106,12 +125,12 @@ bool FileAssociation::RegisterShellContextMenu() {
         SetRegValueString(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\ShellEx\\ContextMenuHandlers\\EasyPic", L"", clsidStr);
     }
 
-    // 2. SystemFileAssociations\image\shell\EasyPic (Windows 표준 이미지 카테고리 일반 셸 메뉴)
+    // 3. SystemFileAssociations\image\shell\EasyPic (Windows 표준 이미지 카테고리 일반 셸 메뉴)
     SetRegValueString(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\shell\\EasyPic", L"", menuText);
     SetRegValueString(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\shell\\EasyPic", L"Icon", exePath);
     SetRegValueString(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\shell\\EasyPic\\command", L"", openCmd);
 
-    // 3. 전체 36종 개별 지원 확장자에 대해 탐색기 우클릭 셸 메뉴 & 썸네일 핸들러 등록
+    // 4. 전체 36종 개별 지원 확장자에 대해 탐색기 우클릭 셸 메뉴 & 썸네일 핸들러 등록
     auto allExts = GetSupportedExtensions();
     for (const auto& item : allExts) {
         // 썸네일 미리보기 ContextMenuHandler 등록
@@ -140,6 +159,9 @@ bool FileAssociation::RegisterShellContextMenu() {
 }
 
 bool FileAssociation::UnregisterShellContextMenu() {
+    // 1. EasyPicShell.dll DllUnregisterServer 명시적 실행
+    RegisterShellExtensionDll(false);
+
     const wchar_t* clsidStr = L"{C6362C0B-9764-4CE1-B34D-EA5970696301}";
     std::wstring clsidKey = std::wstring(L"Software\\Classes\\CLSID\\") + clsidStr;
     DeleteRegKeyRecursive(HKEY_CURRENT_USER, clsidKey);
