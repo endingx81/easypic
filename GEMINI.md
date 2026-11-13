@@ -142,11 +142,22 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
   2. `.vcxproj`의 `<ResourceCompile>`에 `<Culture>0x0412</Culture>`와 `<AdditionalIncludeDirectories>$(ProjectDir)res;$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>`를 필수로 등록할 것.
   3. 모든 버튼 및 정적 라벨의 캡션 큰따옴표(`"..."`) 열고 닫힘을 엄격히 검증할 것.
 
-### 🎨 컨텍스트 메뉴 내 그래픽 아이콘 표시 표준화 (`MENUITEMINFO.hbmpItem`)
-- **개발 패턴 요약**:
-  - 마우스 우클릭 컨텍스트 메뉴에 그림/아이콘을 넣을 때, 불안정하고 번거로운 커스텀 오너드로우(Owner-Draw) 서브클래싱을 피하고, 윈도우 공식 사양인 `MENUITEMINFO`의 `MIIM_BITMAP`과 `hbmpItem` 속성을 사용.
-  - 메뉴 항목마다 16×16 (DPI 비례 `MulDiv(16, dpi, 96)`) 32bpp DIBSection 메모리 비트맵을 생성하여 연결하면, Windows 10/11 시스템 기본 메뉴 테마(다크모드/라이트모드, 라운드 코너, 호버 애니메이션)를 100% 온전히 유지하면서 선명한 그래픽 아이콘을 완벽하게 렌더링할 수 있음.
-  - 메뉴가 닫힌 직후(`TrackPopupMenuEx` 리턴 시) 각 메뉴 아이콘 비트맵 핸들을 `DeleteObject`로 안전하게 회수하여 GDI 리소스 누수를 원천 방지할 것.
+### 🎨 Win32 컨텍스트 메뉴 내 `hbmpItem` 우측 빈 흰색 아이콘 결함 및 네이티브 표준화 원칙
+- **실제 실수**: 마우스 우클릭 팝업 메뉴에 그래픽 아이콘을 넣으려고 `MENUITEMINFO.hbmpItem`에 GDI 32비트 DIBSection 비트맵을 연결함. 그러나 Windows 10/11 시스템 메뉴 렌더러는 `hbmpItem`을 메뉴 텍스트 **오른쪽 끝**에 강제 배치하며, OS 테마(DWM/UxTheme)의 알파 채널 파싱 특성상 비트맵이 흉측한 **"빈 흰색 네모 상자"**로 깨져 나타나 사용자에게 큰 불쾌감을 줌.
+- **방지 원칙**:
+  1. Win32 기본 팝업 메뉴(`CreatePopupMenu`)에서는 불안정하고 오른쪽에 깨져 붙는 `hbmpItem`이나 복잡한 비트맵 코드를 억지로 쓰지 말 것.
+  2. Windows 11 네이티브 테마와 완벽히 일치하는 단정한 텍스트 및 탭(`\t`) 정렬 단축키 구조로 구성할 때 가장 높은 시인성과 깔끔한 UX를 제공함.
+
+### 🔗 Windows 탐색기 셸 컨텍스트 메뉴(`SystemFileAssociations\image\shell`) 필수 등록 원칙
+- **실제 실수**: 파일 확장자 연결 시 `OpenWithProgids`와 `Capabilities`만 등록해두어, 사용자의 PC에서 다른 프로그램(KingView, 포토스케이프 등)이 기본 앱으로 잡혀 있는 경우 탐색기에서 그림 파일을 우클릭해도 EasyPic 메뉴가 전혀 나타나지 않아 "그림 파일 우클릭해도 안 나온다"는 치명적 불만 초래.
+- **방지 원칙**:
+  1. Windows 11 `UserChoice`로 인해 기본 앱 지정이 즉시 안 되더라도, 탐색기에서 어떤 이미지 파일이든 마우스 우클릭 시 최상위 메뉴에 **"EasyPic으로 보기" (프로그램 아이콘 포함)**가 100% 즉시 나타나도록 아래 레지스트리를 필수로 등록할 것:
+     - `HKCU\Software\Classes\SystemFileAssociations\image\shell\EasyPic`
+       - `(Default)`: `"EasyPic으로 보기"`
+       - `Icon`: `"<exePath>"`
+       - `command`: `"<exePath>" "%1"`
+  2. `PerceivedType=image`가 지정되지 않은 특수/RAW 포맷(.psd, .tga, .dds, .cr2 등)을 대비해 36종 전체 지원 확장자의 `SystemFileAssociations\<ext>\shell\EasyPic` 및 `<ext>\shell\EasyPic`에도 일괄 등록할 것.
+  3. 프로그램 시작 시(`main.cpp`) 및 확장자 연결 적용 시 즉시 등록을 수행하고 `SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr)`를 호출하여 재부팅/탐색기 재시작 없이 즉시 우클릭 메뉴가 뜨도록 완결할 것.
 
 ### 🚫 동영상/미디어 파일 탐색 시 UI 프리징(멈춤) 원천 차단 원칙
 - **실제 실수**: 폴더 내 이미지들을 탐색할 때 중간에 `.mp4`, `.avi`, `.mkv` 등 동영상 파일이 섞여 있거나 인자로 넘어왔을 때, 확장자 검증 없이 WIC의 `CreateDecoderFromFilename`에 그대로 넘김. Windows WIC 엔진이 내부적으로 DirectShow/Media Foundation 필터를 탐색하느라 **UI 스레드가 수십 초간 블로킹되어 멈춰버리는(Freezing)** 치명적 결함 발생.

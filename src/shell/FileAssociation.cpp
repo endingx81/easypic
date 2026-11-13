@@ -83,6 +83,56 @@ static bool SetRegValueString(HKEY hRoot, const std::wstring& subKey, const std:
     return status == ERROR_SUCCESS;
 }
 
+static bool DeleteRegKeyRecursive(HKEY hRoot, const std::wstring& subKey) {
+    return RegDeleteTreeW(hRoot, subKey.c_str()) == ERROR_SUCCESS;
+}
+
+bool FileAssociation::RegisterShellContextMenu() {
+    std::wstring exePath = GetExecutablePath();
+    std::wstring openCmd = L"\"" + exePath + L"\" \"%1\"";
+    std::wstring menuText = L"EasyPic으로 보기";
+
+    // 1. SystemFileAssociations\image\shell\EasyPic (Windows 표준 이미지 카테고리)
+    SetRegValueString(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\shell\\EasyPic", L"", menuText);
+    SetRegValueString(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\shell\\EasyPic", L"Icon", exePath);
+    SetRegValueString(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\shell\\EasyPic\\command", L"", openCmd);
+
+    // 2. 전체 36종 개별 지원 확장자에 대해 탐색기 우클릭 셸 메뉴 등록
+    auto allExts = GetSupportedExtensions();
+    for (const auto& item : allExts) {
+        // SystemFileAssociations\<ext>\shell\EasyPic
+        std::wstring sfaKey = L"Software\\Classes\\SystemFileAssociations\\" + item.ext + L"\\shell\\EasyPic";
+        SetRegValueString(HKEY_CURRENT_USER, sfaKey, L"", menuText);
+        SetRegValueString(HKEY_CURRENT_USER, sfaKey, L"Icon", exePath);
+        SetRegValueString(HKEY_CURRENT_USER, sfaKey + L"\\command", L"", openCmd);
+
+        // Software\Classes\<ext>\shell\EasyPic (탐색기 직접 질의 대비)
+        std::wstring extKey = L"Software\\Classes\\" + item.ext + L"\\shell\\EasyPic";
+        SetRegValueString(HKEY_CURRENT_USER, extKey, L"", menuText);
+        SetRegValueString(HKEY_CURRENT_USER, extKey, L"Icon", exePath);
+        SetRegValueString(HKEY_CURRENT_USER, extKey + L"\\command", L"", openCmd);
+    }
+
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    return true;
+}
+
+bool FileAssociation::UnregisterShellContextMenu() {
+    DeleteRegKeyRecursive(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\shell\\EasyPic");
+
+    auto allExts = GetSupportedExtensions();
+    for (const auto& item : allExts) {
+        std::wstring sfaKey = L"Software\\Classes\\SystemFileAssociations\\" + item.ext + L"\\shell\\EasyPic";
+        DeleteRegKeyRecursive(HKEY_CURRENT_USER, sfaKey);
+
+        std::wstring extKey = L"Software\\Classes\\" + item.ext + L"\\shell\\EasyPic";
+        DeleteRegKeyRecursive(HKEY_CURRENT_USER, extKey);
+    }
+
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    return true;
+}
+
 bool FileAssociation::RegisterCapabilities() {
     std::wstring exePath = GetExecutablePath();
     std::wstring exeDir = GetExecutableDir();
@@ -116,6 +166,9 @@ bool FileAssociation::RegisterCapabilities() {
     SetRegValueString(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\EasyPic.exe", L"", exePath);
     SetRegValueString(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\EasyPic.exe", L"Path", exeDir);
 
+    // 5. 탐색기 우클릭 셸 메뉴 등록
+    RegisterShellContextMenu();
+
     return true;
 }
 
@@ -147,6 +200,10 @@ bool FileAssociation::IsExtensionRegistered(const std::wstring& ext) {
 bool FileAssociation::RegisterExtension(const std::wstring& ext) {
     RegisterCapabilities();
 
+    std::wstring exePath = GetExecutablePath();
+    std::wstring openCmd = L"\"" + exePath + L"\" \"%1\"";
+    std::wstring menuText = L"EasyPic으로 보기";
+
     // 1. HKCU\Software\Classes\<ext>\OpenWithProgids
     std::wstring openWithKey = L"Software\\Classes\\" + ext + L"\\OpenWithProgids";
     SetRegValueString(HKEY_CURRENT_USER, openWithKey, L"EasyPic.Image", L"");
@@ -157,6 +214,17 @@ bool FileAssociation::RegisterExtension(const std::wstring& ext) {
 
     // 3. Capabilities\FileAssociations
     SetRegValueString(HKEY_CURRENT_USER, L"Software\\EasyPic\\Capabilities\\FileAssociations", ext, L"EasyPic.Image");
+
+    // 4. 해당 확장자에 대한 셸 컨텍스트 메뉴 직접 등록
+    std::wstring sfaKey = L"Software\\Classes\\SystemFileAssociations\\" + ext + L"\\shell\\EasyPic";
+    SetRegValueString(HKEY_CURRENT_USER, sfaKey, L"", menuText);
+    SetRegValueString(HKEY_CURRENT_USER, sfaKey, L"Icon", exePath);
+    SetRegValueString(HKEY_CURRENT_USER, sfaKey + L"\\command", L"", openCmd);
+
+    std::wstring extKey = L"Software\\Classes\\" + ext + L"\\shell\\EasyPic";
+    SetRegValueString(HKEY_CURRENT_USER, extKey, L"", menuText);
+    SetRegValueString(HKEY_CURRENT_USER, extKey, L"Icon", exePath);
+    SetRegValueString(HKEY_CURRENT_USER, extKey + L"\\command", L"", openCmd);
 
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
     return true;
@@ -177,33 +245,35 @@ bool FileAssociation::UnregisterExtension(const std::wstring& ext) {
         RegCloseKey(hKey);
     }
 
+    // 셸 컨텍스트 메뉴 삭제
+    std::wstring sfaKey = L"Software\\Classes\\SystemFileAssociations\\" + ext + L"\\shell\\EasyPic";
+    DeleteRegKeyRecursive(HKEY_CURRENT_USER, sfaKey);
+
+    std::wstring extKey = L"Software\\Classes\\" + ext + L"\\shell\\EasyPic";
+    DeleteRegKeyRecursive(HKEY_CURRENT_USER, extKey);
+
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
     return true;
 }
 
 bool FileAssociation::RegisterAll() {
     RegisterCapabilities();
-    static const wchar_t* exts[] = {
-        L".jpg", L".jpeg", L".jpe", L".jfif", L".png", L".gif", L".bmp", L".dib",
-        L".webp", L".heic", L".heif", L".avif", L".jxl", L".tiff", L".tif", L".ico",
-        L".tga", L".targa", L".psd", L".hdr", L".dds", L".pcx", L".dng", L".cr2", L".nef", L".arw"
-    };
-    for (auto ext : exts) {
-        RegisterExtension(ext);
+    auto allExts = GetSupportedExtensions();
+    for (const auto& item : allExts) {
+        RegisterExtension(item.ext);
     }
+    RegisterShellContextMenu();
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
     return true;
 }
 
 bool FileAssociation::UnregisterAll() {
-    static const wchar_t* exts[] = {
-        L".jpg", L".jpeg", L".jpe", L".jfif", L".png", L".gif", L".bmp", L".dib",
-        L".webp", L".heic", L".heif", L".avif", L".jxl", L".tiff", L".tif", L".ico",
-        L".tga", L".targa", L".psd", L".hdr", L".dds", L".pcx", L".dng", L".cr2", L".nef", L".arw"
-    };
-    for (auto ext : exts) {
-        UnregisterExtension(ext);
+    auto allExts = GetSupportedExtensions();
+    for (const auto& item : allExts) {
+        UnregisterExtension(item.ext);
     }
+    UnregisterShellContextMenu();
+
     // RegisteredApplications에서 제거
     HKEY hKey = nullptr;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\RegisteredApplications", 0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS) {
@@ -222,4 +292,3 @@ void FileAssociation::OpenWindowsDefaultAppsSettings() {
         ShellExecuteW(nullptr, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
     }
 }
-

@@ -43,8 +43,9 @@ Windows OS 환경에서 대용량 고화질 사진 및 이미지를 지연 없�
    - 단독 실행 시 일반 기본 크기 창으로 가볍게 실행
    - 파일 연결 또는 이미지 인자로 실행 시 즉시 넓은 시야의 최대화(Maximize)로 실행
    - 화면이나 버튼 더블클릭 시 불필요하게 최대화되는 현상 전면 제거
-10. **모던 그래픽 우클릭 컨텍스트 메뉴**:
-    - 마우스 우클릭 시 모든 기능 항목 옆에 직관적이고 세련된 **그림/아이콘 표시**
+10. **탐색기 우클릭 "EasyPic으로 보기" 셸 메뉴 & 단정한 네이티브 팝업 메뉴**:
+    - Windows 기본 연결 프로그램 여부와 무관하게 탐색기에서 어떤 그림 파일이든 우클릭 시 최상위에 **"EasyPic으로 보기" (프로그램 아이콘 포함)**가 즉시 나타나 빠른 실행 가능
+    - 프로그램 내부 우클릭 메뉴에서 불필요한 오른쪽 빈 흰색 박스 없이 Windows 11 네이티브 테마에 맞는 정갈한 텍스트 및 정렬된 단축키 메뉴 제공
 11. **단축키 완벽 지원 & 휴지통 안전 삭제**:
     - `Del` 키로 Windows 휴지통으로 안전하게 이동 (`Ctrl+Z` 복구 가능)
 
@@ -79,5 +80,5 @@ Windows OS 환경에서 대용량 고화질 사진 및 이미지를 지연 없�
 
 ## 📦 배포 파일
 
-- **설치 프로그램**: [EasyPicSetup.exe](file:///d:/coding/visualstudio/easypic/dist/EasyPicSetup.exe) (EasyInstall v1.0.6 단일 빌드)
-- **무설치 포터블**: [EasyPic_v1.0.6_Portable.zip](file:///d:/coding/visualstudio/easypic/dist/EasyPic_v1.0.6_Portable.zip)
+- **설치 프로그램**: [EasyPicSetup.exe](file:///d:/coding/visualstudio/easypic/dist/EasyPicSetup.exe) (EasyInstall v1.0.7 단일 빌드)
+- **무설치 포터블**: [EasyPic_v1.0.7_Portable.zip](file:///d:/coding/visualstudio/easypic/dist/EasyPic_v1.0.7_Portable.zip)
