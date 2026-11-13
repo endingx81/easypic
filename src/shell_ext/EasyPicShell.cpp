@@ -113,9 +113,9 @@ static HBITMAP CreateThumbnailBitmap(const std::wstring& filePath, UINT& outW, U
         return nullptr;
     }
 
-    // 썸네일 목표 크기 계산 (DPI 스케일링 적용, 기본 130 x 82)
-    int maxThumbW = MulDiv(130, dpi, 96);
-    int maxThumbH = MulDiv(82, dpi, 96);
+    // 썸네일 목표 크기 계산 (텍스트 없이 사진으로 꽉 채우기, 기본 228 x 138)
+    int maxThumbW = MulDiv(228, dpi, 96);
+    int maxThumbH = MulDiv(138, dpi, 96);
 
     float scale = (std::min)((float)maxThumbW / outW, (float)maxThumbH / outH);
     int thumbW = (std::max)(1, (int)(outW * scale));
@@ -406,15 +406,15 @@ private:
             DeleteObject(hpenHl);
         }
 
-        // 2. 썸네일 이미지 중앙 배치 및 렌더링
-        int thumbAreaTop = MulDiv(8, m_dpi, 96);
+        // 2. 썸네일 이미지 중앙 배치 및 렌더링 (텍스트 없이 순수 사진으로 꽉 채움)
         if (m_hThumbBmp && m_thumbW > 0 && m_thumbH > 0) {
             int thumbX = (w - m_thumbW) / 2;
-            int thumbY = thumbAreaTop;
+            int thumbY = (h - m_thumbH) / 2;
 
-            // 썸네일 그림자/외곽선 (1px 단정한 카드 프레임)
+            // 썸네일 외곽선 (선택 시 블루 하이라이트, 비선택 시 단정한 실버 그레이)
             RECT borderRc = { thumbX - 1, thumbY - 1, thumbX + m_thumbW + 1, thumbY + m_thumbH + 1 };
-            HBRUSH hbrBorder = CreateSolidBrush(RGB(190, 190, 190));
+            COLORREF borderClr = isSelected ? RGB(0, 120, 215) : RGB(180, 180, 180);
+            HBRUSH hbrBorder = CreateSolidBrush(borderClr);
             FrameRect(hdcMem, &borderRc, hbrBorder);
             DeleteObject(hbrBorder);
 
@@ -425,54 +425,6 @@ private:
             SelectObject(hdcThumb, hOldThumb);
             DeleteDC(hdcThumb);
         }
-
-        // 3. 텍스트 라벨 렌더링 (일체형 프리뷰 타이포그래피)
-        SetBkMode(hdcMem, TRANSPARENT);
-        int textY = thumbAreaTop + m_thumbH + MulDiv(7, m_dpi, 96);
-
-        // (1) 파일명 (Bold 9pt)
-        HFONT hFontBold = CreateFontW(
-            -MulDiv(9, m_dpi, 96), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"맑은 고딕"
-        );
-        HGDIOBJ oldFont = SelectObject(hdcMem, hFontBold);
-        SetTextColor(hdcMem, RGB(25, 25, 25));
-
-        std::wstring fileName = PathFindFileNameW(m_filePath.c_str());
-        RECT rcName = { MulDiv(8, m_dpi, 96), textY, w - MulDiv(8, m_dpi, 96), textY + MulDiv(17, m_dpi, 96) };
-        DrawTextW(hdcMem, fileName.c_str(), -1, &rcName, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-
-        // (2) 해상도 및 용량 정보 (Regular 8.5pt)
-        HFONT hFontInfo = CreateFontW(
-            -MulDiv(8, m_dpi, 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"맑은 고딕"
-        );
-        SelectObject(hdcMem, hFontInfo);
-        SetTextColor(hdcMem, RGB(90, 95, 105));
-
-        wchar_t szInfo[128] = { 0 };
-        std::wstring szBytes = FormatFileSize(m_fileSize);
-        if (m_origW > 0 && m_origH > 0) {
-            swprintf_s(szInfo, L"%u × %u  •  %s", m_origW, m_origH, szBytes.c_str());
-        } else {
-            swprintf_s(szInfo, L"%s", szBytes.c_str());
-        }
-
-        int infoY = textY + MulDiv(18, m_dpi, 96);
-        RECT rcInfo = { MulDiv(8, m_dpi, 96), infoY, w - MulDiv(8, m_dpi, 96), infoY + MulDiv(15, m_dpi, 96) };
-        DrawTextW(hdcMem, szInfo, -1, &rcInfo, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
-
-        // (3) "EasyPic으로 크게 보기" 안내 (8pt 블루 텍스트)
-        SetTextColor(hdcMem, RGB(0, 102, 204));
-        int hintY = infoY + MulDiv(16, m_dpi, 96);
-        RECT rcHint = { MulDiv(8, m_dpi, 96), hintY, w - MulDiv(8, m_dpi, 96), hintY + MulDiv(14, m_dpi, 96) };
-        DrawTextW(hdcMem, L"클릭하여 EasyPic으로 열기", -1, &rcHint, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
-
-        SelectObject(hdcMem, oldFont);
-        DeleteObject(hFontBold);
-        DeleteObject(hFontInfo);
 
         // 화면 DC로 일괄 전송 (깜빡임 제로)
         BitBlt(hdc, rc.left, rc.top, w, h, hdcMem, 0, 0, SRCCOPY);
@@ -580,7 +532,15 @@ static bool SetRegString(HKEY hRoot, const std::wstring& subKey, const std::wstr
 }
 
 static bool DeleteRegTree(HKEY hRoot, const std::wstring& subKey) {
-    return RegDeleteTreeW(hRoot, subKey.c_str()) == ERROR_SUCCESS;
+    RegDeleteTreeW(hRoot, subKey.c_str());
+    return RegDeleteKeyW(hRoot, subKey.c_str()) == ERROR_SUCCESS;
+}
+
+static void NotifyShellRefresh() {
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSHNOWAIT, nullptr, nullptr);
+    DWORD_PTR dwResult = 0;
+    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"Environment", SMTO_ABORTIFHUNG, 200, &dwResult);
+    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"ShellState", SMTO_ABORTIFHUNG, 200, &dwResult);
 }
 
 STDAPI DllRegisterServer() {
@@ -593,10 +553,16 @@ STDAPI DllRegisterServer() {
     SetRegString(HKEY_CURRENT_USER, clsidKey + L"\\InprocServer32", L"", dllPath);
     SetRegString(HKEY_CURRENT_USER, clsidKey + L"\\InprocServer32", L"ThreadingModel", L"Apartment");
 
-    // 2. SystemFileAssociations\image\ShellEx\ContextMenuHandlers\EasyPic
+    // 2. Shell Extensions Approved 등록 (Windows 셸 보안 정책 즉각 승인)
+    SetRegString(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions\\Approved", CLSID_EasyPicShellExt_String, L"EasyPic Shell Extension");
+
+    // 3. HKCU\Software\Classes\*\ShellEx\ContextMenuHandlers\EasyPic (탐색기 재시작 없이 0초 즉시 로드)
+    SetRegString(HKEY_CURRENT_USER, L"Software\\Classes\\*\\ShellEx\\ContextMenuHandlers\\EasyPic", L"", CLSID_EasyPicShellExt_String);
+
+    // 4. SystemFileAssociations\image\ShellEx\ContextMenuHandlers\EasyPic
     SetRegString(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\ShellEx\\ContextMenuHandlers\\EasyPic", L"", CLSID_EasyPicShellExt_String);
 
-    // 3. 지원 포맷 각각의 ShellEx\ContextMenuHandlers 등록
+    // 5. 지원 포맷 각각의 ShellEx\ContextMenuHandlers 등록
     for (auto ext : g_supportedExts) {
         std::wstring sfaKey = std::wstring(L"Software\\Classes\\SystemFileAssociations\\") + ext + L"\\ShellEx\\ContextMenuHandlers\\EasyPic";
         SetRegString(HKEY_CURRENT_USER, sfaKey, L"", CLSID_EasyPicShellExt_String);
@@ -605,7 +571,7 @@ STDAPI DllRegisterServer() {
         SetRegString(HKEY_CURRENT_USER, extKey, L"", CLSID_EasyPicShellExt_String);
     }
 
-    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    NotifyShellRefresh();
     return S_OK;
 }
 
@@ -613,6 +579,14 @@ STDAPI DllUnregisterServer() {
     std::wstring clsidKey = std::wstring(L"Software\\Classes\\CLSID\\") + CLSID_EasyPicShellExt_String;
     DeleteRegTree(HKEY_CURRENT_USER, clsidKey);
 
+    // Approved 키 값 삭제
+    HKEY hAppKey = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions\\Approved", 0, KEY_SET_VALUE, &hAppKey) == ERROR_SUCCESS) {
+        RegDeleteValueW(hAppKey, CLSID_EasyPicShellExt_String);
+        RegCloseKey(hAppKey);
+    }
+
+    DeleteRegTree(HKEY_CURRENT_USER, L"Software\\Classes\\*\\ShellEx\\ContextMenuHandlers\\EasyPic");
     DeleteRegTree(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\ShellEx\\ContextMenuHandlers\\EasyPic");
 
     for (auto ext : g_supportedExts) {
@@ -623,6 +597,6 @@ STDAPI DllUnregisterServer() {
         DeleteRegTree(HKEY_CURRENT_USER, extKey);
     }
 
-    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    NotifyShellRefresh();
     return S_OK;
 }

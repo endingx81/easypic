@@ -158,7 +158,7 @@ void SettingsDialog::ApplyExtensions(HWND hDlg) {
         }
     }
 
-    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    FileAssociation::RegisterShellContextMenu();
 }
 
 void SettingsDialog::SaveOptions(HWND hDlg) {

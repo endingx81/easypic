@@ -238,3 +238,18 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
 - **방지 원칙**:
   1. `easyinstall` 설치 빌더는 특정 프로젝트명에 종속되지 않고, 메타데이터의 `mainExeName`에 대해 설치 시 `"<mainExe>" --register`, 삭제 시 `"<mainExe>" --unregister`를 100% 자동 실행하도록 범용화 파이프라인을 유지할 것.
   2. 모든 셸 확장을 사용하는 프로젝트는 `easyzip` 표준처럼 `FileAssociation.cpp`에 `RegisterShellExtensionDll(bool reg)`를 완비하여, `DllRegisterServer` / `DllUnregisterServer` 직접 호출과 레지스트리 보강을 일원화할 것.
+
+### 🚫 탐색기 셸 확장 캐시 갱신 지연 및 탐색기 무재부팅 0초 즉시 반영 4대 원칙
+- **실제 실수**: 사용자가 설치 또는 확장자 설정을 바꾼 후 "왜 탐색기를 껐다 켜야 적용되지?"라고 지적함. 단순 `SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr)`만 호출하면 탐색기 프로세스(`explorer.exe`)가 기존 셸 확장 핸들러 캐시를 그대로 유지하여 탐색기를 껐다 켜기 전까지 신규 DLL이 로드되지 않는 문제 발생.
+- **방지 원칙**:
+  1. **`SHCNF_FLUSHNOWAIT` 즉시 플러시**: `SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSHNOWAIT, nullptr, nullptr)`를 호출하여 셸 변경 큐를 0초 만에 플러시할 것.
+  2. **`WM_SETTINGCHANGE` 시스템 브로드캐스트**: `SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"Environment", SMTO_ABORTIFHUNG, 200, &dwResult)` 및 `(LPARAM)L"ShellState"`를 호출하여 열려 있는 모든 탐색기 창이 내부 셸 확장 목록을 즉각 다시 읽도록 강제할 것.
+  3. **`Shell Extensions\Approved` 등록**: `HKCU\Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved`에 CLSID를 등록하여 Windows 셸 보안 정책으로 인한 DLL 로드 지연/차단을 방지할 것.
+  4. **범용 `*\ShellEx\ContextMenuHandlers\EasyPic` 등록**: `SystemFileAssociations` 인덱싱 지연 없이 어떤 이미지 파일이든 우클릭 즉시 0초 만에 셸 확장이 로드되도록 하고, DLL의 `Initialize`에서 비(非)이미지 파일은 0.0001초 만에 `E_FAIL`로 즉시 바이패스할 것.
+
+### 🖼️ 셸 메뉴 썸네일: 텍스트 정보 전면 배제 및 순수 대형 사진(Full Frame) 렌더링 원칙
+- **실제 실수**: 셸 메뉴 오너드로우 카드 하단에 파일명, 해상도, 파일 크기 등 텍스트 정보를 함께 그렸으나, 텍스트가 공간을 차지하여 정작 중요한 사진 크기가 축소되고 "이미지만 보여줘, 사진 정보는 다 지워.. 괜히 이미지만 작아지고 지저분하잖아"라는 사용자 불만 초래.
+- **방지 원칙**:
+  1. 컨텍스트 메뉴 썸네일 카드에서는 파일명이나 메타데이터 텍스트를 일절 그리지 말고, **전체 영역(240px × 150px)을 오직 순수한 고화질 썸네일 사진으로 꽉 채워서(가로 최대 228px, 세로 최대 138px, 비율 유지)** 중앙에 시원하게 렌더링할 것.
+  2. 셸 확장 DLL이 유효하게 등록되었을 때는, 기존의 "EasyPic으로 보기" 일반 텍스트 메뉴(`\shell\EasyPic`)를 레지스트리에서 완전 삭제(`DeleteRegKeyRecursive`)하여 메뉴에 불필요한 중복 텍스트 항목이 뜨지 않고 오직 썸네일 카드만 나타나도록 일원화할 것.
+  3. `RegDeleteTreeW` 호출 후 반드시 `RegDeleteKeyW`를 함께 호출하여 키 자체가 남지 않고 100% 완전 삭제되도록 할 것.
