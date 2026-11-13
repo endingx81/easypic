@@ -562,7 +562,7 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
             break;
         case IDM_IMAGE_EDIT: {
             std::wstring cur = m_fileList.GetCurrentPath();
-            ImageBatchDialog::Show(hWnd, cur, m_fileList.GetAllPaths());
+            ImageBatchDialog::Show(hWnd, cur);
             break;
         }
         case IDM_EXIF_VIEW: {
@@ -686,7 +686,7 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
         }
         case 'E': {
             std::wstring cur = m_fileList.GetCurrentPath();
-            ImageBatchDialog::Show(hWnd, cur, m_fileList.GetAllPaths());
+            ImageBatchDialog::Show(hWnd, cur);
             break;
         }
         case 'O':

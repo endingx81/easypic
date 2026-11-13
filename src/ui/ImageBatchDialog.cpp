@@ -8,12 +8,10 @@
 #include <shlwapi.h>
 #include <dwmapi.h>
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 
 #pragma comment(lib, "comctl32.lib")
-
-// WIC Container Format GUIDs
-DEFINE_GUID(CLSID_WICWebpDecoderCustom, 0x7693e88d, 0x51b9, 0x4770, 0x8a, 0x81, 0x1c, 0x38, 0x3c, 0x6e, 0x7b, 0x1b);
 
 static HBRUSH GetBatchCheckerBrush() {
     static HBRUSH s_hBrush = nullptr;
@@ -87,14 +85,14 @@ ImageBatchDialog::~ImageBatchDialog() {
     if (m_hFontTitle) DeleteObject(m_hFontTitle);
 }
 
-void ImageBatchDialog::Show(HWND hWndOwner, const std::wstring& currentPath, const std::vector<std::wstring>& allPaths) {
+void ImageBatchDialog::Show(HWND hWndOwner, const std::wstring& currentPath) {
     ImageBatchDialog* dlg = new ImageBatchDialog();
-    if (!dlg->Create(hWndOwner, currentPath, allPaths)) {
+    if (!dlg->Create(hWndOwner, currentPath)) {
         delete dlg;
     }
 }
 
-bool ImageBatchDialog::Create(HWND hWndOwner, const std::wstring& currentPath, const std::vector<std::wstring>& allPaths) {
+bool ImageBatchDialog::Create(HWND hWndOwner, const std::wstring& currentPath) {
     m_hWndOwner = hWndOwner;
 
     HINSTANCE hInstance = GetModuleHandleW(nullptr);
@@ -129,21 +127,21 @@ bool ImageBatchDialog::Create(HWND hWndOwner, const std::wstring& currentPath, c
 
     InitControls();
 
-    // 초기 목록 추가 (현재 이미지 우선, 그 후 폴더 내 다른 파일들)
-    std::vector<std::wstring> initialList;
+    // 초기 목록 추가: 오직 현재 보고 있던 파일 딱 1개만 추가! (사용자 요청 반영)
     if (!currentPath.empty()) {
-        initialList.push_back(currentPath);
+        AddFilesToList({ currentPath });
     }
-    for (const auto& p : allPaths) {
-        if (_wcsicmp(p.c_str(), currentPath.c_str()) != 0) {
-            initialList.push_back(p);
-        }
-    }
-    AddFilesToList(initialList);
 
     if (!m_items.empty()) {
         ListView_SetItemState(m_hListView, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
         m_selectedItemIndex = 0;
+
+        // 원본 크기로 에디트 초기화
+        m_isUpdatingAspect = true;
+        SetWindowTextW(m_hEdtWidth, std::to_wstring(m_items[0].origW).c_str());
+        SetWindowTextW(m_hEdtHeight, std::to_wstring(m_items[0].origH).c_str());
+        m_isUpdatingAspect = false;
+
         UpdatePreview();
     }
 
@@ -231,12 +229,15 @@ void ImageBatchDialog::InitControls() {
     // 1. 크기 변경
     m_hChkResize = CreateWindowExW(0, L"BUTTON", L"이미지 크기 변경 (Resize)", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_CHK_RESIZE, hInst, nullptr);
+
+    // 1-1. 비율
     m_hRadPct = CreateWindowExW(0, L"BUTTON", L"비율 (Percent):", WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON | WS_GROUP,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_RAD_RESIZE_PCT, hInst, nullptr);
     m_hEdtPct = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"50", WS_CHILD | WS_VISIBLE | ES_NUMBER,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_EDT_PCT, hInst, nullptr);
 
-    m_hRadExact = CreateWindowExW(0, L"BUTTON", L"직접 해상도 입력 (W x H):", WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
+    // 1-2. 직접 해상도 입력 (가로세로 비율 유지 연동)
+    m_hRadExact = CreateWindowExW(0, L"BUTTON", L"직접 해상도 입력:", WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_RAD_RESIZE_EXACT, hInst, nullptr);
     m_hEdtWidth = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"1920", WS_CHILD | WS_VISIBLE | ES_NUMBER,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_EDT_WIDTH, hInst, nullptr);
@@ -245,12 +246,21 @@ void ImageBatchDialog::InitControls() {
     m_hChkAspect = CreateWindowExW(0, L"BUTTON", L"가로세로 비율 유지", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_CHK_ASPECT, hInst, nullptr);
 
-    m_hRadLong = CreateWindowExW(0, L"BUTTON", L"긴 축 기준 (Long edge):", WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
-        0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_RAD_RESIZE_LONG, hInst, nullptr);
-    m_hEdtLong = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"1920", WS_CHILD | WS_VISIBLE | ES_NUMBER,
-        0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_EDT_LONG, hInst, nullptr);
+    // 1-3. 특정 축 기준 크기 지정 (비율 유지)
+    m_hRadAxis = CreateWindowExW(0, L"BUTTON", L"특정 축 기준 맞춤 (비율 유지):", WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
+        0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_RAD_RESIZE_AXIS, hInst, nullptr);
+    m_hCmbAxis = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
+        0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_CMB_AXIS, hInst, nullptr);
+    SendMessageW(m_hCmbAxis, CB_ADDSTRING, 0, (LPARAM)L"너비(Width) 기준");
+    SendMessageW(m_hCmbAxis, CB_ADDSTRING, 0, (LPARAM)L"높이(Height) 기준");
+    SendMessageW(m_hCmbAxis, CB_ADDSTRING, 0, (LPARAM)L"긴 축(Long edge) 기준");
+    SendMessageW(m_hCmbAxis, CB_ADDSTRING, 0, (LPARAM)L"짧은 축(Short edge) 기준");
+    SendMessageW(m_hCmbAxis, CB_SETCURSEL, 0, 0);
 
-    Button_SetCheck(m_hRadPct, BST_CHECKED);
+    m_hEdtAxis = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"1920", WS_CHILD | WS_VISIBLE | ES_NUMBER,
+        0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_EDT_AXIS, hInst, nullptr);
+
+    Button_SetCheck(m_hRadExact, BST_CHECKED);
     Button_SetCheck(m_hChkAspect, BST_CHECKED);
 
     // 2. 회전 및 반전
@@ -324,7 +334,6 @@ void ImageBatchDialog::InitControls() {
     m_hBtnClose = CreateWindowExW(0, L"BUTTON", L"닫기", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_BTN_CLOSE, hInst, nullptr);
 
-    // 모든 자식 윈도우에 폰트 일괄 적용
     EnumChildWindows(m_hWnd, [](HWND hChild, LPARAM lParam) -> BOOL {
         SendMessageW(hChild, WM_SETFONT, (WPARAM)lParam, TRUE);
         return TRUE;
@@ -379,18 +388,22 @@ void ImageBatchDialog::UpdateLayout(int width, int height) {
     MoveWindow(m_hChkResize, rightX, curY, rightW, editH, TRUE);
     curY += editH + groupPad;
 
+    // 1-1. 비율
     MoveWindow(m_hRadPct, rightX + pad, curY, MulDiv(110, dpi, 96), editH, TRUE);
     MoveWindow(m_hEdtPct, rightX + pad + MulDiv(115, dpi, 96), curY, MulDiv(60, dpi, 96), editH, TRUE);
     curY += editH + groupPad / 2;
 
-    MoveWindow(m_hRadExact, rightX + pad, curY, MulDiv(160, dpi, 96), editH, TRUE);
-    MoveWindow(m_hEdtWidth, rightX + pad + MulDiv(165, dpi, 96), curY, MulDiv(60, dpi, 96), editH, TRUE);
-    MoveWindow(m_hEdtHeight, rightX + pad + MulDiv(230, dpi, 96), curY, MulDiv(60, dpi, 96), editH, TRUE);
-    MoveWindow(m_hChkAspect, rightX + pad + MulDiv(295, dpi, 96), curY, MulDiv(130, dpi, 96), editH, TRUE);
+    // 1-2. 직접 해상도
+    MoveWindow(m_hRadExact, rightX + pad, curY, MulDiv(130, dpi, 96), editH, TRUE);
+    MoveWindow(m_hEdtWidth, rightX + pad + MulDiv(135, dpi, 96), curY, MulDiv(65, dpi, 96), editH, TRUE);
+    MoveWindow(m_hEdtHeight, rightX + pad + MulDiv(205, dpi, 96), curY, MulDiv(65, dpi, 96), editH, TRUE);
+    MoveWindow(m_hChkAspect, rightX + pad + MulDiv(275, dpi, 96), curY, MulDiv(130, dpi, 96), editH, TRUE);
     curY += editH + groupPad / 2;
 
-    MoveWindow(m_hRadLong, rightX + pad, curY, MulDiv(160, dpi, 96), editH, TRUE);
-    MoveWindow(m_hEdtLong, rightX + pad + MulDiv(165, dpi, 96), curY, MulDiv(60, dpi, 96), editH, TRUE);
+    // 1-3. 특정 축 기준
+    MoveWindow(m_hRadAxis, rightX + pad, curY, MulDiv(170, dpi, 96), editH, TRUE);
+    MoveWindow(m_hCmbAxis, rightX + pad + MulDiv(175, dpi, 96), curY, MulDiv(150, dpi, 96), editH * 6, TRUE);
+    MoveWindow(m_hEdtAxis, rightX + pad + MulDiv(330, dpi, 96), curY, MulDiv(65, dpi, 96), editH, TRUE);
     curY += editH + groupPad * 2;
 
     // [그룹 2: 회전 및 반전]
@@ -544,7 +557,6 @@ void ImageBatchDialog::RemoveSelectedItems() {
     m_items.erase(m_items.begin() + sel);
     ListView_DeleteItem(m_hListView, sel);
 
-    // 인덱스 재부여
     for (int i = 0; i < (int)m_items.size(); ++i) {
         wchar_t szNum[32];
         swprintf_s(szNum, L"%d", i + 1);
@@ -585,7 +597,7 @@ void ImageBatchDialog::ReadOptionsFromUI() {
     } else if (Button_GetCheck(m_hRadExact) == BST_CHECKED) {
         m_options.resizeMode = BatchResizeMode::ExactPixels;
     } else {
-        m_options.resizeMode = BatchResizeMode::LongEdge;
+        m_options.resizeMode = BatchResizeMode::Axis;
     }
 
     wchar_t buf[256];
@@ -603,9 +615,10 @@ void ImageBatchDialog::ReadOptionsFromUI() {
 
     m_options.keepAspect = (Button_GetCheck(m_hChkAspect) == BST_CHECKED);
 
-    GetWindowTextW(m_hEdtLong, buf, 256);
-    m_options.longEdge = _wtoi(buf);
-    if (m_options.longEdge <= 0) m_options.longEdge = 1920;
+    m_options.axisType = (BatchAxisType)SendMessageW(m_hCmbAxis, CB_GETCURSEL, 0, 0);
+    GetWindowTextW(m_hEdtAxis, buf, 256);
+    m_options.axisPixels = _wtoi(buf);
+    if (m_options.axisPixels <= 0) m_options.axisPixels = 1920;
 
     // 회전
     int rotIdx = (int)SendMessageW(m_hCmbRotate, CB_GETCURSEL, 0, 0);
@@ -660,27 +673,32 @@ void ImageBatchDialog::UpdatePreview() {
 
     UINT rawW = 0, rawH = 0;
     HBITMAP hRaw = nullptr;
+    bool hasAlpha = false;
+    bool needDeleteRaw = false;
+    std::shared_ptr<LoadedImage> loadedHolder = nullptr;
+
     if (CustomImageDecoders::IsCustomFormat(item.filePath)) {
         hRaw = CustomImageDecoders::Decode(item.filePath, rawW, rawH);
+        needDeleteRaw = true;
     } else {
-        auto loaded = ImageEngine::Instance().LoadImageFile(item.filePath);
-        if (loaded && !loaded->frames.empty()) {
-            rawW = loaded->frames[0].width;
-            rawH = loaded->frames[0].height;
-            // DIB 복제
-            HDC hdcSc = GetDC(nullptr);
-            hRaw = (HBITMAP)CopyImage(loaded->frames[0].hBitmap, IMAGE_BITMAP, rawW, rawH, LR_CREATEDIBSECTION);
-            ReleaseDC(nullptr, hdcSc);
+        loadedHolder = ImageEngine::Instance().LoadImageFile(item.filePath);
+        if (loadedHolder && !loadedHolder->frames.empty()) {
+            rawW = loadedHolder->frames[0].width;
+            rawH = loadedHolder->frames[0].height;
+            hRaw = loadedHolder->frames[0].hBitmap;
+            hasAlpha = loadedHolder->frames[0].hasAlpha;
         }
     }
 
     if (!hRaw || rawW == 0 || rawH == 0) {
+        if (needDeleteRaw && hRaw) DeleteObject(hRaw);
         InvalidateRect(m_hWnd, &m_rcPreview, TRUE);
         return;
     }
 
     m_prevOrigW = rawW;
     m_prevOrigH = rawH;
+    m_prevHasAlpha = hasAlpha;
 
     // 1. 목표 크기 계산
     UINT dstW = rawW;
@@ -702,10 +720,37 @@ void ImageBatchDialog::UpdatePreview() {
                 dstH = (std::max)(1u, (UINT)m_options.exactH);
             }
             break;
-        case BatchResizeMode::LongEdge: {
-            float scale = (rawW >= rawH) ? ((float)m_options.longEdge / rawW) : ((float)m_options.longEdge / rawH);
-            dstW = (std::max)(1u, (UINT)(rawW * scale));
-            dstH = (std::max)(1u, (UINT)(rawH * scale));
+        case BatchResizeMode::Axis: {
+            switch (m_options.axisType) {
+            case BatchAxisType::Width:
+                dstW = (std::max)(1u, (UINT)m_options.axisPixels);
+                dstH = (std::max)(1u, (UINT)round((double)m_options.axisPixels * rawH / rawW));
+                break;
+            case BatchAxisType::Height:
+                dstH = (std::max)(1u, (UINT)m_options.axisPixels);
+                dstW = (std::max)(1u, (UINT)round((double)m_options.axisPixels * rawW / rawH));
+                break;
+            case BatchAxisType::LongEdge: {
+                if (rawW >= rawH) {
+                    dstW = (std::max)(1u, (UINT)m_options.axisPixels);
+                    dstH = (std::max)(1u, (UINT)round((double)m_options.axisPixels * rawH / rawW));
+                } else {
+                    dstH = (std::max)(1u, (UINT)m_options.axisPixels);
+                    dstW = (std::max)(1u, (UINT)round((double)m_options.axisPixels * rawW / rawH));
+                }
+                break;
+            }
+            case BatchAxisType::ShortEdge: {
+                if (rawW <= rawH) {
+                    dstW = (std::max)(1u, (UINT)m_options.axisPixels);
+                    dstH = (std::max)(1u, (UINT)round((double)m_options.axisPixels * rawH / rawW));
+                } else {
+                    dstH = (std::max)(1u, (UINT)m_options.axisPixels);
+                    dstW = (std::max)(1u, (UINT)round((double)m_options.axisPixels * rawW / rawH));
+                }
+                break;
+            }
+            }
             break;
         }
         }
@@ -719,7 +764,7 @@ void ImageBatchDialog::UpdatePreview() {
         m_prevNewH = dstH;
     }
 
-    // 2. 미리보기용 비트맵 생성 (최대 500x350 맞춤)
+    // 2. 미리보기용 썸네일 비트맵 생성 (DIBSection)
     int maxPrevW = (m_rcPreview.right - m_rcPreview.left) - 20;
     int maxPrevH = (m_rcPreview.bottom - m_rcPreview.top) - 50;
     if (maxPrevW < 100) maxPrevW = 100;
@@ -756,12 +801,14 @@ void ImageBatchDialog::UpdatePreview() {
         SetBrushOrgEx(hdcMem, 0, 0, nullptr);
 
         if (m_options.rotation == 0 && !m_options.flipH && !m_options.flipV) {
-            BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-            if (!GdiAlphaBlend(hdcMem, 0, 0, pW, pH, hdcSrc, 0, 0, rawW, rawH, bf)) {
+            if (hasAlpha) {
+                BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+                GdiAlphaBlend(hdcMem, 0, 0, pW, pH, hdcSrc, 0, 0, rawW, rawH, bf);
+            } else {
                 StretchBlt(hdcMem, 0, 0, pW, pH, hdcSrc, 0, 0, rawW, rawH, SRCCOPY);
             }
         } else {
-            // 회전/반전 변환 렌더링
+            // 회전 및 반전 렌더링
             POINT pts[3];
             int left = 0, top = 0, right = pW, bottom = pH;
             if (m_options.flipH) std::swap(left, right);
@@ -784,17 +831,17 @@ void ImageBatchDialog::UpdatePreview() {
     }
 
     ReleaseDC(nullptr, hdcScreen);
-    DeleteObject(hRaw);
+    if (needDeleteRaw && hRaw) {
+        DeleteObject(hRaw);
+    }
 
     InvalidateRect(m_hWnd, &m_rcPreview, TRUE);
 }
 
 void ImageBatchDialog::RenderPreview(HDC hdc, const RECT& rc) {
-    // 배경 지우기
     HBRUSH hbrBg = (HBRUSH)(COLOR_BTNFACE + 1);
     FillRect(hdc, &rc, hbrBg);
 
-    // 테두리 상자
     RECT rcBox = rc;
     InflateRect(&rcBox, -2, -2);
     FrameRect(hdc, &rcBox, (HBRUSH)GetStockObject(GRAY_BRUSH));
@@ -808,7 +855,6 @@ void ImageBatchDialog::RenderPreview(HDC hdc, const RECT& rc) {
         return;
     }
 
-    // 상단 안내 텍스트
     wchar_t szInfo[256];
     const auto& it = m_items[m_selectedItemIndex];
     swprintf_s(szInfo, L"원본: %s (%u x %u, %s)  ➡️  변환 예정: %u x %u",
@@ -839,7 +885,6 @@ void ImageBatchDialog::RenderPreview(HDC hdc, const RECT& rc) {
 
         BitBlt(hdc, dstX, dstY, bmpW, bmpH, hdcMem, 0, 0, SRCCOPY);
 
-        // 1px 단정한 테두리
         RECT rcBorder = { dstX - 1, dstY - 1, dstX + bmpW + 1, dstY + bmpH + 1 };
         FrameRect(hdc, &rcBorder, (HBRUSH)GetStockObject(BLACK_BRUSH));
 
@@ -848,7 +893,6 @@ void ImageBatchDialog::RenderPreview(HDC hdc, const RECT& rc) {
     }
 }
 
-// 개별 파일 고속 변환 및 저장
 bool ImageBatchDialog::ProcessSingleItem(const BatchItem& item, const BatchOptions& opts, int seqIndex, std::wstring& outMsg) {
     IWICImagingFactory* pFactory = nullptr;
     HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pFactory));
@@ -909,10 +953,37 @@ bool ImageBatchDialog::ProcessSingleItem(const BatchItem& item, const BatchOptio
                 dstH = (std::max)(1u, (UINT)opts.exactH);
             }
             break;
-        case BatchResizeMode::LongEdge: {
-            float scale = (srcW >= srcH) ? ((float)opts.longEdge / srcW) : ((float)opts.longEdge / srcH);
-            dstW = (std::max)(1u, (UINT)(srcW * scale));
-            dstH = (std::max)(1u, (UINT)(srcH * scale));
+        case BatchResizeMode::Axis: {
+            switch (opts.axisType) {
+            case BatchAxisType::Width:
+                dstW = (std::max)(1u, (UINT)opts.axisPixels);
+                dstH = (std::max)(1u, (UINT)round((double)opts.axisPixels * srcH / srcW));
+                break;
+            case BatchAxisType::Height:
+                dstH = (std::max)(1u, (UINT)opts.axisPixels);
+                dstW = (std::max)(1u, (UINT)round((double)opts.axisPixels * srcW / srcH));
+                break;
+            case BatchAxisType::LongEdge: {
+                if (srcW >= srcH) {
+                    dstW = (std::max)(1u, (UINT)opts.axisPixels);
+                    dstH = (std::max)(1u, (UINT)round((double)opts.axisPixels * srcH / srcW));
+                } else {
+                    dstH = (std::max)(1u, (UINT)opts.axisPixels);
+                    dstW = (std::max)(1u, (UINT)round((double)opts.axisPixels * srcW / srcH));
+                }
+                break;
+            }
+            case BatchAxisType::ShortEdge: {
+                if (srcW <= srcH) {
+                    dstW = (std::max)(1u, (UINT)opts.axisPixels);
+                    dstH = (std::max)(1u, (UINT)round((double)opts.axisPixels * srcH / srcW));
+                } else {
+                    dstH = (std::max)(1u, (UINT)opts.axisPixels);
+                    dstW = (std::max)(1u, (UINT)round((double)opts.axisPixels * srcW / srcH));
+                }
+                break;
+            }
+            }
             break;
         }
         }
@@ -992,7 +1063,6 @@ bool ImageBatchDialog::ProcessSingleItem(const BatchItem& item, const BatchOptio
     default: newBaseName = baseNameOnly; break;
     }
 
-    // 확장자 및 컨테이너 포맷 결정
     GUID containerFormat = GUID_ContainerFormatJpeg;
     std::wstring newExt = L".jpg";
 
@@ -1013,13 +1083,11 @@ bool ImageBatchDialog::ProcessSingleItem(const BatchItem& item, const BatchOptio
     }
     case BatchFormat::JPG: containerFormat = GUID_ContainerFormatJpeg; newExt = L".jpg"; break;
     case BatchFormat::PNG: containerFormat = GUID_ContainerFormatPng; newExt = L".png"; break;
-    case BatchFormat::WEBP: containerFormat = GUID_ContainerFormatPng; newExt = L".png"; break; // WebP WIC fallback to PNG
+    case BatchFormat::WEBP: containerFormat = GUID_ContainerFormatPng; newExt = L".png"; break;
     case BatchFormat::BMP: containerFormat = GUID_ContainerFormatBmp; newExt = L".bmp"; break;
     }
 
     std::wstring finalOutPath = outDir + L"\\" + newBaseName + newExt;
-
-    // 만약 동일 폴더에 동일 이름인 경우 덮어쓰기 방지 임시 파일 생성
     std::wstring tempSavePath = finalOutPath + L".tmp";
 
     // 5. 인코딩 및 파일 저장
@@ -1052,7 +1120,6 @@ bool ImageBatchDialog::ProcessSingleItem(const BatchItem& item, const BatchOptio
             IPropertyBag2* pPropBag = nullptr;
             hr = pEncoder->CreateNewFrame(&pFrameEncode, &pPropBag);
             if (SUCCEEDED(hr) && pFrameEncode) {
-                // JPEG 품질 설정
                 if (containerFormat == GUID_ContainerFormatJpeg && pPropBag) {
                     VARIANT var;
                     VariantInit(&var);
@@ -1102,7 +1169,6 @@ bool ImageBatchDialog::ProcessSingleItem(const BatchItem& item, const BatchOptio
     pFactory->Release();
 
     if (SUCCEEDED(hr)) {
-        // 임시 파일 -> 최종 파일 원자적 교체
         MoveFileExW(tempSavePath.c_str(), finalOutPath.c_str(), MOVEFILE_REPLACE_EXISTING);
         outMsg = L"성공";
         return true;
@@ -1151,7 +1217,6 @@ void ImageBatchDialog::ConversionWorker(bool selectedOnly, BatchOptions opts, st
         bool ok = ProcessSingleItem(items[i], opts, (i - startIndex + 1), outMsg);
         if (ok) successCount++;
 
-        // 진행률 통지
         int doneCount = (i - startIndex + 1);
         int pct = doneCount * 100 / totalCount;
         PostMessageW(m_hWnd, WM_BATCH_PROGRESS, (WPARAM)pct, (LPARAM)doneCount);
@@ -1193,17 +1258,31 @@ LRESULT ImageBatchDialog::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
             }
         }
         DragFinish(hDrop);
-        if (!files.empty()) AddFilesToList(files);
+        if (!files.empty()) {
+            AddFilesToList(files);
+            if (m_selectedItemIndex < 0 && !m_items.empty()) {
+                m_selectedItemIndex = 0;
+                ListView_SetItemState(m_hListView, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+                UpdatePreview();
+            }
+        }
         return 0;
     }
 
     case WM_NOTIFY: {
         LPNMHDR pnm = (LPNMHDR)lParam;
         if (pnm->hwndFrom == m_hListView) {
-            if (pnm->code == LVN_ITEMCHANGED) {
-                LPNMLISTVIEW pnmlv = (LPNMLISTVIEW)lParam;
-                if ((pnmlv->uNewState & LVIS_SELECTED) && !(pnmlv->uOldState & LVIS_SELECTED)) {
-                    m_selectedItemIndex = pnmlv->iItem;
+            if (pnm->code == LVN_ITEMCHANGED || pnm->code == NM_CLICK) {
+                int sel = ListView_GetNextItem(m_hListView, -1, LVNI_SELECTED);
+                if (sel >= 0 && sel < (int)m_items.size() && sel != m_selectedItemIndex) {
+                    m_selectedItemIndex = sel;
+
+                    // 선택된 이미지의 원본 해상도를 가로/세로 에디트에 반영
+                    m_isUpdatingAspect = true;
+                    SetWindowTextW(m_hEdtWidth, std::to_wstring(m_items[sel].origW).c_str());
+                    SetWindowTextW(m_hEdtHeight, std::to_wstring(m_items[sel].origH).c_str());
+                    m_isUpdatingAspect = false;
+
                     UpdatePreview();
                 }
             }
@@ -1214,6 +1293,39 @@ LRESULT ImageBatchDialog::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
     case WM_COMMAND: {
         int id = LOWORD(wParam);
         int code = HIWORD(wParam);
+
+        // 가로세로 비율 유지 양방향 실시간 자동 연동
+        if (code == EN_CHANGE && !m_isUpdatingAspect) {
+            if (Button_GetCheck(m_hChkAspect) == BST_CHECKED &&
+                m_selectedItemIndex >= 0 && m_selectedItemIndex < (int)m_items.size()) {
+                const auto& item = m_items[m_selectedItemIndex];
+                if (item.origW > 0 && item.origH > 0) {
+                    if (id == IDC_BATCH_EDT_WIDTH) {
+                        wchar_t bufW[32];
+                        GetWindowTextW(m_hEdtWidth, bufW, 32);
+                        int newW = _wtoi(bufW);
+                        if (newW > 0) {
+                            int newH = (int)round((double)newW * item.origH / item.origW);
+                            m_isUpdatingAspect = true;
+                            SetWindowTextW(m_hEdtHeight, std::to_wstring(newH).c_str());
+                            m_isUpdatingAspect = false;
+                        }
+                    } else if (id == IDC_BATCH_EDT_HEIGHT) {
+                        wchar_t bufH[32];
+                        GetWindowTextW(m_hEdtHeight, bufH, 32);
+                        int newH = _wtoi(bufH);
+                        if (newH > 0) {
+                            int newW = (int)round((double)newH * item.origW / item.origH);
+                            m_isUpdatingAspect = true;
+                            SetWindowTextW(m_hEdtWidth, std::to_wstring(newW).c_str());
+                            m_isUpdatingAspect = false;
+                        }
+                    }
+                }
+            }
+            UpdatePreview();
+            return 0;
+        }
 
         switch (id) {
         case IDC_BATCH_BTN_ADDFILE: {
@@ -1230,16 +1342,19 @@ LRESULT ImageBatchDialog::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
                 std::wstring dir = p;
                 p += dir.length() + 1;
                 if (*p == L'\0') {
-                    // 단일 파일
                     paths.push_back(dir);
                 } else {
-                    // 복수 파일
                     while (*p) {
                         paths.push_back(dir + L"\\" + p);
                         p += wcslen(p) + 1;
                     }
                 }
                 AddFilesToList(paths);
+                if (m_selectedItemIndex < 0 && !m_items.empty()) {
+                    m_selectedItemIndex = 0;
+                    ListView_SetItemState(m_hListView, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+                    UpdatePreview();
+                }
             }
             break;
         }
@@ -1254,6 +1369,11 @@ LRESULT ImageBatchDialog::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
                 wchar_t path[MAX_PATH];
                 if (SHGetPathFromIDListW(pidl, path)) {
                     AddFolderToList(path);
+                    if (m_selectedItemIndex < 0 && !m_items.empty()) {
+                        m_selectedItemIndex = 0;
+                        ListView_SetItemState(m_hListView, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+                        UpdatePreview();
+                    }
                 }
                 CoTaskMemFree(pidl);
             }
@@ -1271,7 +1391,7 @@ LRESULT ImageBatchDialog::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
         case IDC_BATCH_CHK_RESIZE:
         case IDC_BATCH_RAD_RESIZE_PCT:
         case IDC_BATCH_RAD_RESIZE_EXACT:
-        case IDC_BATCH_RAD_RESIZE_LONG:
+        case IDC_BATCH_RAD_RESIZE_AXIS:
         case IDC_BATCH_CHK_ASPECT:
         case IDC_BATCH_CHK_FLIPH:
         case IDC_BATCH_CHK_FLIPV:
@@ -1286,15 +1406,14 @@ LRESULT ImageBatchDialog::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
 
         case IDC_BATCH_CMB_ROTATE:
         case IDC_BATCH_CMB_FORMAT:
+        case IDC_BATCH_CMB_AXIS:
             if (code == CBN_SELCHANGE) {
                 UpdatePreview();
             }
             break;
 
         case IDC_BATCH_EDT_PCT:
-        case IDC_BATCH_EDT_WIDTH:
-        case IDC_BATCH_EDT_HEIGHT:
-        case IDC_BATCH_EDT_LONG:
+        case IDC_BATCH_EDT_AXIS:
         case IDC_BATCH_EDT_QUALITY:
             if (code == EN_CHANGE) {
                 UpdatePreview();

@@ -20,7 +20,14 @@ struct BatchItem {
 enum class BatchResizeMode {
     Percent = 0,
     ExactPixels = 1,
-    LongEdge = 2
+    Axis = 2
+};
+
+enum class BatchAxisType {
+    Width = 0,     // 너비(Width) 기준
+    Height = 1,    // 높이(Height) 기준
+    LongEdge = 2,  // 긴 축(Long edge) 기준
+    ShortEdge = 3  // 짧은 축(Short edge) 기준
 };
 
 enum class BatchFormat {
@@ -38,7 +45,9 @@ struct BatchOptions {
     int exactW = 1920;
     int exactH = 1080;
     bool keepAspect = true;
-    int longEdge = 1920;
+
+    BatchAxisType axisType = BatchAxisType::Width;
+    int axisPixels = 1920;
 
     int rotation = 0; // 0, 90, 180, 270
     bool flipH = false;
@@ -58,13 +67,13 @@ struct BatchOptions {
 
 class ImageBatchDialog {
 public:
-    static void Show(HWND hWndOwner, const std::wstring& currentPath, const std::vector<std::wstring>& allPaths);
+    static void Show(HWND hWndOwner, const std::wstring& currentPath);
 
 private:
     ImageBatchDialog();
     ~ImageBatchDialog();
 
-    bool Create(HWND hWndOwner, const std::wstring& currentPath, const std::vector<std::wstring>& allPaths);
+    bool Create(HWND hWndOwner, const std::wstring& currentPath);
     static LRESULT CALLBACK StaticWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
     LRESULT HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
@@ -100,12 +109,13 @@ private:
     HWND m_hChkResize = nullptr;
     HWND m_hRadPct = nullptr;
     HWND m_hRadExact = nullptr;
-    HWND m_hRadLong = nullptr;
+    HWND m_hRadAxis = nullptr;
     HWND m_hEdtPct = nullptr;
     HWND m_hEdtWidth = nullptr;
     HWND m_hEdtHeight = nullptr;
     HWND m_hChkAspect = nullptr;
-    HWND m_hEdtLong = nullptr;
+    HWND m_hCmbAxis = nullptr;
+    HWND m_hEdtAxis = nullptr;
 
     HWND m_hCmbRotate = nullptr;
     HWND m_hChkFlipH = nullptr;
@@ -143,6 +153,8 @@ private:
     UINT m_prevOrigW = 0, m_prevOrigH = 0;
     UINT m_prevNewW = 0, m_prevNewH = 0;
     bool m_prevHasAlpha = false;
+
+    bool m_isUpdatingAspect = false; // 가로세로 비율 유지 양방향 연동 루프 방지 가드
 
     std::atomic<bool> m_isConverting{ false };
     std::thread m_workerThread;

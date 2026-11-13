@@ -87,12 +87,13 @@
 #define IDC_BATCH_CHK_RESIZE            510
 #define IDC_BATCH_RAD_RESIZE_PCT        511
 #define IDC_BATCH_RAD_RESIZE_EXACT      512
-#define IDC_BATCH_RAD_RESIZE_LONG       513
+#define IDC_BATCH_RAD_RESIZE_AXIS       513
 #define IDC_BATCH_EDT_PCT               514
 #define IDC_BATCH_EDT_WIDTH             515
 #define IDC_BATCH_EDT_HEIGHT            516
 #define IDC_BATCH_CHK_ASPECT            517
-#define IDC_BATCH_EDT_LONG              518
+#define IDC_BATCH_CMB_AXIS              518
+#define IDC_BATCH_EDT_AXIS              519
 
 #define IDC_BATCH_CMB_ROTATE            520
 #define IDC_BATCH_CHK_FLIPH             521
