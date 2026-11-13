@@ -89,24 +89,46 @@ static bool DeleteRegKeyRecursive(HKEY hRoot, const std::wstring& subKey) {
 
 bool FileAssociation::RegisterShellContextMenu() {
     std::wstring exePath = GetExecutablePath();
+    std::wstring exeDir = GetExecutableDir();
     std::wstring openCmd = L"\"" + exePath + L"\" \"%1\"";
     std::wstring menuText = L"EasyPic으로 보기";
+    std::wstring dllPath = exeDir + L"\\EasyPicShell.dll";
+    const wchar_t* clsidStr = L"{C6362C0B-9764-4CE1-B34D-EA5970696301}";
 
-    // 1. SystemFileAssociations\image\shell\EasyPic (Windows 표준 이미지 카테고리)
+    // 1. EasyPicShell.dll COM InProcServer 등록 (탐색기 우클릭 메뉴 썸네일 미리보기)
+    if (PathFileExistsW(dllPath.c_str())) {
+        std::wstring clsidKey = std::wstring(L"Software\\Classes\\CLSID\\") + clsidStr;
+        SetRegValueString(HKEY_CURRENT_USER, clsidKey, L"", L"EasyPic Shell Context Menu");
+        SetRegValueString(HKEY_CURRENT_USER, clsidKey + L"\\InprocServer32", L"", dllPath);
+        SetRegValueString(HKEY_CURRENT_USER, clsidKey + L"\\InprocServer32", L"ThreadingModel", L"Apartment");
+
+        // SystemFileAssociations\image\ShellEx\ContextMenuHandlers\EasyPic
+        SetRegValueString(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\ShellEx\\ContextMenuHandlers\\EasyPic", L"", clsidStr);
+    }
+
+    // 2. SystemFileAssociations\image\shell\EasyPic (Windows 표준 이미지 카테고리 일반 셸 메뉴)
     SetRegValueString(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\shell\\EasyPic", L"", menuText);
     SetRegValueString(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\shell\\EasyPic", L"Icon", exePath);
     SetRegValueString(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\shell\\EasyPic\\command", L"", openCmd);
 
-    // 2. 전체 36종 개별 지원 확장자에 대해 탐색기 우클릭 셸 메뉴 등록
+    // 3. 전체 36종 개별 지원 확장자에 대해 탐색기 우클릭 셸 메뉴 & 썸네일 핸들러 등록
     auto allExts = GetSupportedExtensions();
     for (const auto& item : allExts) {
-        // SystemFileAssociations\<ext>\shell\EasyPic
+        // 썸네일 미리보기 ContextMenuHandler 등록
+        if (PathFileExistsW(dllPath.c_str())) {
+            std::wstring sfaShellEx = L"Software\\Classes\\SystemFileAssociations\\" + item.ext + L"\\ShellEx\\ContextMenuHandlers\\EasyPic";
+            SetRegValueString(HKEY_CURRENT_USER, sfaShellEx, L"", clsidStr);
+
+            std::wstring extShellEx = L"Software\\Classes\\" + item.ext + L"\\ShellEx\\ContextMenuHandlers\\EasyPic";
+            SetRegValueString(HKEY_CURRENT_USER, extShellEx, L"", clsidStr);
+        }
+
+        // 일반 셸 메뉴 등록
         std::wstring sfaKey = L"Software\\Classes\\SystemFileAssociations\\" + item.ext + L"\\shell\\EasyPic";
         SetRegValueString(HKEY_CURRENT_USER, sfaKey, L"", menuText);
         SetRegValueString(HKEY_CURRENT_USER, sfaKey, L"Icon", exePath);
         SetRegValueString(HKEY_CURRENT_USER, sfaKey + L"\\command", L"", openCmd);
 
-        // Software\Classes\<ext>\shell\EasyPic (탐색기 직접 질의 대비)
         std::wstring extKey = L"Software\\Classes\\" + item.ext + L"\\shell\\EasyPic";
         SetRegValueString(HKEY_CURRENT_USER, extKey, L"", menuText);
         SetRegValueString(HKEY_CURRENT_USER, extKey, L"Icon", exePath);
@@ -118,10 +140,18 @@ bool FileAssociation::RegisterShellContextMenu() {
 }
 
 bool FileAssociation::UnregisterShellContextMenu() {
+    const wchar_t* clsidStr = L"{C6362C0B-9764-4CE1-B34D-EA5970696301}";
+    std::wstring clsidKey = std::wstring(L"Software\\Classes\\CLSID\\") + clsidStr;
+    DeleteRegKeyRecursive(HKEY_CURRENT_USER, clsidKey);
+
+    DeleteRegKeyRecursive(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\ShellEx\\ContextMenuHandlers\\EasyPic");
     DeleteRegKeyRecursive(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\shell\\EasyPic");
 
     auto allExts = GetSupportedExtensions();
     for (const auto& item : allExts) {
+        DeleteRegKeyRecursive(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\" + item.ext + L"\\ShellEx\\ContextMenuHandlers\\EasyPic");
+        DeleteRegKeyRecursive(HKEY_CURRENT_USER, L"Software\\Classes\\" + item.ext + L"\\ShellEx\\ContextMenuHandlers\\EasyPic");
+
         std::wstring sfaKey = L"Software\\Classes\\SystemFileAssociations\\" + item.ext + L"\\shell\\EasyPic";
         DeleteRegKeyRecursive(HKEY_CURRENT_USER, sfaKey);
 
