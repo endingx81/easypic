@@ -1,0 +1,22 @@
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# Build output
+bin/
+obj/
+x64/
+Debug/
+Release/
+
+# Packages and Dist
+*.zip
+*.log
+dist/
+
+# OS and Temp files
+Thumbs.db
+Desktop.ini
+*.tmp*
+*.tmp_exif

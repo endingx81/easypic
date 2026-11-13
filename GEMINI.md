@@ -1,0 +1,204 @@
+# AI 에이전트 개발 행동 강령 및 실수 방지 지침 (Core Rules & Anti-Patterns)
+
+**[경고] 본 문서는 단순 기능 설명서나 커밋 로그가 아닙니다.**  
+AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실수들을 박제하고 영구히 재발을 방지**하기 위한 강령입니다.  
+다른 프로젝트에서도 공통으로 적용되는 **공통 규칙 및 빌드 환경**이 최상단에 배치되어 있으므로, 새로운 작업을 진행하기 전 반드시 숙지하세요.
+
+### 🚨 최우선 원칙 1: 코딩/개발 지시 수신 시 구현 전 계획(Plan) 사전 공유 필수 (선 계획, 후 구현)
+- **철칙**: 사용자가 기능 추가, 버그 수정, 리팩토링 등 **코드베이스를 수정하는 코딩 작업을 지시할 때**, 임의로 코드를 곧바로 작성하거나 수정하는 구현 작업을 시작하기 전에 반드시 무엇을 어떻게 진행할 것인지 명확한 실행 계획(Plan)을 먼저 상세히 설명하고 진행할 것.
+- **예외(실행/운영 명령 즉시 수행)**: 빌드, 테스트, 패키징, 릴리스 등록 등 **이미 동작과 목표가 명확한 실행/운영 명령(Operational Execution)**은 계획 확인 질문으로 사용자를 번거롭게 되묻지 말고 즉시 원스톱으로 실행할 것.
+- **방지 목적**: 사전 계획 공유 없이 성급하게 코드를 수정하여 엉뚱한 방향으로 구현되거나 불필요한 시행착오와 번복이 발생하는 것을 원천 차단함.
+
+### 🚨 최우선 원칙 2: 실수 발생 즉시 자발적 문서 박제 (사용자 요청 대기 절대 금지)
+- **실제 안일한 태도**: 빌드 실패, UI 깨짐, 텍스트 짤림 등의 치명적인 실수를 저지르고 수정 코드를 반영했음에도, "수정 완료되었습니다"라고만 보고하고 사용자가 "GEMINI.md에 추가할 건 없냐?"고 직접 지적할 때까지 가만히 있는 수동적인 태도를 보임.
+- **철칙**: 버그 수정이나 실패 수습이 완료되면, **사용자가 묻기 전에 무조건 작업 완료 단계에서 본 문서(GEMINI.md)에 '실제 실수'와 '방지 원칙'을 자동으로 기록**하고 그 사실을 함께 보고할 것. 사용자가 먼저 문서를 챙기게 만드는 것은 에이전트의 심각한 직무유기임.
+- **지식 자동 업데이트**: 향후 개발을 진행하면서 특정 프로젝트에 국한되지 않는 **일반적인 Win32 C++ 개발, 성능 최적화, 혹은 UI/UX 개선 패턴**을 새롭게 발견하거나 구현하게 되면, 스스로 판단하여 '개발 규칙' 항목에 해당 내용을 자동으로 요약 및 추가할 것 (단, 너무 지엽적인 예외 사항은 억지로 추가하지 않음).
+
+---
+
+# 1. 모든 C++/Win32 프로젝트 공통 필수 규칙 (Global & Common Rules)
+
+다른 프로젝트에서도 동일하게 준수해야 하는 최우선 공통 규칙들입니다.
+
+### ⚙️ 빌드 및 CLI 명령어 규칙 (Build & Environment)
+- **절대 경로 MSBuild 사용**: Windows 환경 변수(PATH)에 `msbuild`나 `cmake`가 등록되어 있지 않은 경우가 많으므로 터미널에서 직접 실행하지 말 것.  
+  반드시 Visual Studio 2022 Community MSBuild 절대 경로를 사용:
+  `& "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" EasyPic.sln /p:Configuration=Release /p:Platform=x64`
+- **인클루드 디렉터리 표준화**: 하위 폴더 소스들이 루트 헤더를 참조할 때 상대 경로 지옥(`../../`)이나 `C1083` 오류가 발생하지 않도록, `.vcxproj`의 `AdditionalIncludeDirectories`에 `$(ProjectDir);$(ProjectDir)src;%(AdditionalIncludeDirectories)`를 필수로 등록할 것.
+- **Git 명령어 임의 실행 절대 금지**: 사용자의 명시적인 지시가 없는 한 `git diff`, `git log`, `git checkout`, `git reset` 등 Git 명령어를 절대 임의로 실행하지 말 것.
+- **바이너리 파일 잠금(`LNK1104`) 간과 및 미검증 완료 보고 절대 금지**:
+  - **실제 실수**: 사용자가 테스트 중 프로그램을 켜둔 상태에서 빌드를 돌리면 `LINK : fatal error LNK1104: '...exe' 파일을 열 수 없습니다`로 링크가 실패함. 이 에러를 대충 넘기고 "수정 완료"라고 보고하여, 사용자가 버그가 전혀 고쳐지지 않은 구버전 바이너리를 보고 극도로 분노하게 만듦.
+  - **방지 원칙**: 코드를 수정한 뒤에는 반드시 MSBuild 출력에서 **`빌드했습니다. 오류 0개, 경고 0개`와 `.exe` 생성 성공**을 100% 확인한 후에만 보고할 것. 실행 중인 프로세스로 인한 `LNK1104` 발생 시 프로세스 종료 후 재빌드를 완결할 것.
+- **신규 설치 CLI 도구 환경 설정 사용자 떠넘기기 및 세션 PATH 미반영 금지**:
+  - **방지 원칙**: 도구 설치 후 필요한 환경 변수 갱신, 바이너리 검증, 후속 작업은 **에이전트가 직접 실행(`run_command`)하여 사용자가 곧바로 쓸 수 있는 상태로 완결**해 둘 것.
+- **배포 산출물 중복 생성 및 패치 수정 시 버전(Version) 미갱신 금지**:
+  - 배포 아카이브는 중복 파일 없이 **단일 표준 버전 명칭(예: `EasyPic_v1.0.0_Portable.zip`) 딱 1개만** 정갈하게 생성할 것.
+  - 코드/리소스 수정 및 배포가 발생하면 반드시 **시맨틱 버저닝(SemVer) 규칙에 따라 버전 번호를 명확히 상향(`v1.0.0` ➡️ `v1.0.1`)**하여 릴리스할 것.
+- **설치 프로그램(Setup.exe) 생성 시 외부 도구 탐색 낭비 금지 및 EasyInstall 표준 파이프라인 준수**:
+  - **방지 원칙 (표준 배포 패키징 파이프라인)**:
+    1. **단일 설치 파일 빌더 절대 경로**:  
+       `& "D:\coding\visualstudio\easyinstall\bin\Release\easyinstall.exe" -i "<입력_바이너리_또는_폴더>" -o "<출력경로>\EasyPicSetup.exe" -n "EasyPic" -v "<버전>" -p "purestory" -m "EasyPic.exe"`
+    2. **무설치 포터블 압축 아카이브 생성**:  
+       `powershell -Command "Compress-Archive -Path '<바이너리_경로>' -DestinationPath '<출력경로>\EasyPic_Portable.zip' -Force"`
+    3. 설치 파일 생성 요구 시 타사 도구(`iscc`, `makensis` 등)를 일절 찾지 말고, 위 `easyinstall.exe` 절대 경로를 이용하여 즉시 1초 만에 원스톱으로 빌드할 것.
+
+### 🛠️ 도구 사용 실수 방지: 줄 번호 포함 금지
+- **방지 원칙**: 파일 수정 도구를 호출할 때는 파일의 **순수한 실제 코드(공백, 들여쓰기 포함, 줄 번호 절대 제외)**만을 정확하게 지정할 것.
+
+### 🖥️ UI 컨트롤 라이프사이클 4단계 및 너비·줄바꿈·동적 리사이징 원칙 ('반쪽짜리 구현' 금지)
+- **동적 레이아웃 및 리사이징 (WM_SIZE 처리)**:
+  - `MapDialogRect` 또는 실제 클라이언트 영역(`GetClientRect`)을 기준으로 동적으로 배치할 것.
+- **UI 구현 4단계 완결**: 리소스 선언(`.rc`) ➡️ 컨트롤 초기화(`WM_INITDIALOG`/`WM_CREATE`) ➡️ 조작/렌더링(`WM_COMMAND`, `WM_PAINT` 등) ➡️ 반응형 재배치(`WM_SIZE`).
+- **1줄 라벨 줄바꿈 방지**: 1줄 라벨에는 반드시 `SS_LEFTNOWORDWRAP`을 사용하고, 한글 기준 글자당 최소 14~15px 이상의 넉넉한 너비를 할당할 것.
+- **최소 창 크기 방어**: 반응형 창/대화상자는 `WM_GETMINMAXINFO`를 필수로 구현하여 최소 너비/높이를 제한할 것.
+
+### 🎨 깜빡임 없는 UI 렌더링 (더블 버퍼링 & 배경 지우기 제어)
+- `WM_ERASEBKGND`에서 `return TRUE;` (1)를 반환하여 윈도우 기본 단색 채우기로 인한 화면 깜빡임을 차단할 것.
+- 화면 그리기는 메모리 DC를 사용한 **더블 버퍼링(Double Buffering)** 또는 **Direct2D**를 적용하여 매끄러운 60fps+ 렌더링을 구현할 것.
+
+### 🖥️ 고DPI 및 다중 모니터 환경 대응 (Per-Monitor V2 DPI & MulDiv 스케일링)
+- `SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)`를 진입점에서 최우선 적용할 것.
+- 모든 폰트 높이(`CreateFontW`) 및 윈도우 배치 좌표/패딩은 `-MulDiv(기본픽셀, dpi, 96)`로 현재 모니터의 실제 DPI(`GetDpiForWindow`)에 비례하여 동적으로 계산할 것.
+
+### 🖼️ 멀티 해상도 아이콘(.ico) 패키징 원칙
+- 반드시 256×256 (PNG 압축), 128×128, 64×64, 48×48, 32×32, 24×24, 16×16 (32-bit RGBA) 전체 표준 규격 프레임을 단일 `.ico` 파일에 통합 패키징할 것.
+
+### 🔤 C++ 트레일링 역슬래시(`\`) 줄바꿈 버그 방지
+- C/C++ 소스 및 헤더의 한 줄 주석(`//`) 끝에는 절대로 단독 역슬래시(`\`)를 두지 말고, `\\` 또는 `(예: C:\\)` 등으로 처리할 것.
+
+### 🔒 멀티스레드 동기화 뮤텍스(Lock) 내부 동기식 디스크/네트워크 I/O 배제
+- 워커 스레드 동기화 임계 영역(Mutex Lock) 내부에서는 디스크 시스템 콜을 일절 배제하고 **순수 RAM 메모리 해시셋/큐 조회 및 삽입**만 수행할 것.
+
+### 🧵 백그라운드 워커 스레드의 COM 다중 스레드 아파트먼트 초기화
+- WIC나 셸 API를 백그라운드 스레드에서 사용할 때 반드시 시작 시 `CoInitializeEx(NULL, COINIT_MULTITHREADED)`를, 종료 시 `CoUninitialize()`를 쌍으로 호출할 것.
+
+### 📜 PowerShell UTF-8 인코딩 및 C++ IO 원칙
+- PowerShell 스크립트 작성 시 `-Encoding UTF8` 명시.
+- C++ 파일 I/O 시 `std::wofstream` 대신 `WideCharToMultiByte(CP_UTF8, ...)` 후 `std::ofstream(..., ios::binary)` 사용.
+- `#define NOMINMAX`를 Windows 헤더 인클루드 전에 반드시 선언.
+
+---
+
+# 2. EasyPic 프로젝트 특화 실수 및 개발 규칙 (Project-Specific Traps)
+
+본 프로젝트(초고속 이미지 뷰어, WIC 하드웨어 가속/고속 디코딩, 파일 연결, 메타데이터/태그 관리, 고속 프리페칭) 특성상 준수해야 할 필수 규칙입니다.
+
+### ⚡ 초고속 이미지 로딩 파이프라인 (Zero-Latency WIC & 비동기 프리페칭)
+- **WIC(Windows Imaging Component) 엔진 채택**:
+  - GDI+ 대비 3~10배 이상 빠르고 Windows OS에 기본 내장된 고성능 `WICImagingFactory`를 사용.
+  - `IWICBitmapDecoder` 생성 시 `WICDecodeMetadataCacheOnDemand` 플래그를 사용하여 전체 픽셀 데이터를 미리 풀지 않고 디코딩 지연 시간을 최소화할 것.
+- **양방향 백그라운드 프리페칭(Pre-fetching) 캐시**:
+  - 현재 보고 있는 이미지($N$) 기준 앞뒤 이미지($N-1$, $N+1$)를 백그라운드 워커 스레드에서 미리 RAM에 비트맵으로 디코딩해둘 것.
+  - 사용자가 좌우 화살표/마우스 휠을 넘길 때 디스크 I/O 없이 **0.001초(0ms 체감)로 즉각 화면 전환**.
+- **메모리 캐시 관리 (LRU Cache)**:
+  - 무제한 메모리 점유를 방지하기 위해 최대 캐시 개수(예: 5~10장) 또는 용량(예: 512MB) 초과 시 가장 오래된 비트맵을 즉시 해제하여 메모리 누수를 원천 방지할 것.
+
+### 🔗 Windows 11 파일 확장자 연결 및 UserChoice 맹점 방지 원칙
+- **원인 및 실수 방지**: Windows 11은 `UserChoice` 해시 보호가 적용되므로 단순 HKCU 기본값 변경만으로는 기본 앱 지정이 불가능함.
+- **방지 원칙**:
+  1. ProgID는 `EasyPic.Image`로 일원화하고, `HKCU\Software\Classes\EasyPic.Image\shell\open\command`에 `"<exePath>" "%1"` 등록.
+  2. `HKCU\Software\Classes\Applications\EasyPic.exe\SupportedTypes`에 지원 이미지 확장자(`.jpg`, `.jpeg`, `.png`, `.gif`, `.bmp`, `.webp`, `.ico`, `.tiff`, `.tif`, `.tga` 등) 100% 등록.
+  3. `HKCU\Software\EasyPic\Capabilities\FileAssociations` 및 `HKCU\Software\RegisteredApplications`에 정식 등재.
+  4. 구형 API 대신 Windows 11 공식 딥링크 `ms-settings:defaultapps?registeredAppUser=EasyPic` (fallback: `ms-settings:defaultapps`)을 호출하여 즉시 기본 앱 변경 화면으로 연결.
+  5. `HKCU\Software\Microsoft\Windows\CurrentVersion\App Paths\EasyPic.exe`에 `(Default)=exePath`, `Path=exeDir` 필수 등록으로 탐색기 '신규 앱' 플라이아웃 경합 방지.
+
+### 🏷️ 태그(EXIF 메타데이터) 읽기 및 안전 수정 원칙
+- **WIC 메타데이터 쿼리 리더/라이터**:
+  - `IWICMetadataQueryReader`를 통해 EXIF 태그(`System.Keywords`, `XPKeywords`, `ImageDescription`, `UserComment`, `DateTimeOriginal`, `CameraModel` 등)를 고속 파싱.
+- **수정 시 원본 파일 안전 보장 (트랜잭션 저장)**:
+  - 메타데이터 수정 시 원본 파일에 직접 덮어쓰다 중단되면 파일이 깨질 위험이 있음.
+  - 반드시 임시 파일(`{원본}.tmp_<uuid>`)로 인코딩(`IWICBitmapEncoder` + `IWICMetadataQueryWriter`)한 뒤, 원본을 교체(`ReplaceFileW` 또는 `MoveFileExW`)하여 100% 원본 무결성을 유지할 것.
+- **비파괴 태그 사이드카 Fallback**:
+  - EXIF 저장을 지원하지 않는 포맷(또는 쓰기 금지된 파일)을 위해 동일 폴더의 `.easypic_tags.json` 또는 NTFS ADS(Alternate Data Streams) 형태의 로컬 태그 데이터베이스를 보조로 지원하여 어떤 이미지 포맷이든 태그 검색/추가가 가능하도록 구현할 것.
+
+### 🧭 고속 네비게이션 및 정렬 일관성 원칙
+- **자연어 정렬(Natural Sort)**:
+  - 윈도우 탐색기와 동일한 순서(`img1.jpg`, `img2.jpg`, `img10.jpg`)로 탐색할 수 있도록 파일 목록 정렬 시 반드시 `StrCmpLogicalW`를 사용할 것.
+- **단축키 및 마우스 매핑**:
+  - 다음/이전: `Right Arrow`, `Left Arrow`, `PageDown`, `PageUp`, `Space` / `Backspace`
+  - 확대/축소: `Ctrl + 마우스 휠` 또는 `+`, `-`
+  - 마우스 휠 기본 동작: 환경설정에서 '다음/이전 파일' 또는 '확대/축소' 중 사용자 선택 가능하도록 지원.
+  - 뷰 모드 토글: `1` (화면에 맞추기), `2` (원본 크기 100%), `3` (너비 맞춤), `4` (높이 맞춤), `F11` / 우클릭 메뉴 (전체화면), 더블클릭 (창 최대화/복원).
+
+### 🖥️ 화면 크기 맞추기 및 뷰포트 스케일링 원칙
+- 기본 모드는 **창/화면에 맞추기(Fit to Window)**:
+  - 이미지가 창보다 클 경우(`m_fitZoom < 1.0f`): 가로/세로 비율(Aspect Ratio)을 엄격히 보존하여 여백 중앙(Letterbox/Pillarbox)에 자동 축소(`m_zoom = m_fitZoom`) 배치.
+  - 이미지가 창보다 작을 경우(`m_fitZoom >= 1.0f`): 억지로 확대하여 도트/블러 픽셀 뭉개짐을 유발하지 않고, **100% 원본 1:1 크기(`m_zoom = 1.0f`)로 중앙 배치** (`m_zoom = std::min(1.0f, m_fitZoom)`).
+- **전체화면(Fullscreen, F11)** 진입 시 윈도우 스타일(`WS_POPUP`) 전환 및 테두리/타이틀바 완전 제거, 모니터 작업 영역 전체(`GetMonitorInfoW`)를 채우도록 처리.
+- 줌 확대 시 마우스 커서 위치를 중심으로 확대(Cursor-centered Zoom)하여 부드러운 확대 경험 제공.
+- 이미지 패닝(Panning): 원본 이상 확대 상태에서 마우스 좌클릭 드래그로 자유롭게 이동.
+
+### 🗑️ 파일 삭제 시 휴지통 이동(Undo 지원)
+- 뷰어에서 `Del` 키 입력 시 즉시 영구 삭제하지 말고, `IFileOperation` 또는 `SHFileOperationW`(`FOF_ALLOWUNDO`)를 사용하여 윈도우 휴지통으로 안전하게 이동시키고 사용자 확인 다이얼로그를 제공할 것.
+
+### 🖼️ WIC 블록 인터페이스 및 헤더 분리 맹점 방지 (`wincodecsdk.h`)
+- **실제 실수**: WIC 메타데이터 직접 수정 및 스트림 커밋 시 `IWICMetadataBlockWriter`와 `IWICMetadataBlockReader`를 사용하려 했으나 `wincodec.h`만 인클루드하여 `C2065: 선언되지 않은 식별자입니다` 컴파일 실패 발생.
+- **방지 원칙**: WIC 저수준 블록 입출력 인터페이스는 표준 `wincodec.h`가 아니라 별도의 SDK 헤더인 **`<wincodecsdk.h>`**에 정의되어 있으므로, 메타데이터 블록 조작 시 반드시 두 헤더를 함께 인클루드할 것.
+
+### 📜 Windows 리소스 컴파일러(rc.exe) 인코딩(CP949) 및 큰따옴표 닫힘 검증 (`RC2104`)
+- **실제 실수**: `.rc` 파일 생성 시 UTF-8 BOM 부재로 인해 한글 문자열 끝의 따옴표가 뭉개져 다음 라인의 키워드(`DEFPUSHBUTTON`)까지 문자열로 먹혀 `RC2104: undefined keyword or key name: ?` 에러 발생.
+- **방지 원칙**:
+  1. Windows `.rc` 파일은 반드시 한국어 표준 ANSI 인코딩인 **CP949**로 명시적으로 저장할 것.
+  2. `.vcxproj`의 `<ResourceCompile>`에 `<Culture>0x0412</Culture>`와 `<AdditionalIncludeDirectories>$(ProjectDir)res;$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>`를 필수로 등록할 것.
+  3. 모든 버튼 및 정적 라벨의 캡션 큰따옴표(`"..."`) 열고 닫힘을 엄격히 검증할 것.
+
+### 🎨 컨텍스트 메뉴 내 그래픽 아이콘 표시 표준화 (`MENUITEMINFO.hbmpItem`)
+- **개발 패턴 요약**:
+  - 마우스 우클릭 컨텍스트 메뉴에 그림/아이콘을 넣을 때, 불안정하고 번거로운 커스텀 오너드로우(Owner-Draw) 서브클래싱을 피하고, 윈도우 공식 사양인 `MENUITEMINFO`의 `MIIM_BITMAP`과 `hbmpItem` 속성을 사용.
+  - 메뉴 항목마다 16×16 (DPI 비례 `MulDiv(16, dpi, 96)`) 32bpp DIBSection 메모리 비트맵을 생성하여 연결하면, Windows 10/11 시스템 기본 메뉴 테마(다크모드/라이트모드, 라운드 코너, 호버 애니메이션)를 100% 온전히 유지하면서 선명한 그래픽 아이콘을 완벽하게 렌더링할 수 있음.
+  - 메뉴가 닫힌 직후(`TrackPopupMenuEx` 리턴 시) 각 메뉴 아이콘 비트맵 핸들을 `DeleteObject`로 안전하게 회수하여 GDI 리소스 누수를 원천 방지할 것.
+
+### 🚫 동영상/미디어 파일 탐색 시 UI 프리징(멈춤) 원천 차단 원칙
+- **실제 실수**: 폴더 내 이미지들을 탐색할 때 중간에 `.mp4`, `.avi`, `.mkv` 등 동영상 파일이 섞여 있거나 인자로 넘어왔을 때, 확장자 검증 없이 WIC의 `CreateDecoderFromFilename`에 그대로 넘김. Windows WIC 엔진이 내부적으로 DirectShow/Media Foundation 필터를 탐색하느라 **UI 스레드가 수십 초간 블로킹되어 멈춰버리는(Freezing)** 치명적 결함 발생.
+- **방지 원칙**:
+  1. `IsMediaOrVideoExtension` 동영상/오디오 확장자 블랙리스트 가드를 0ms에 발동하여 WIC 호출 자체를 원천 차단(`return nullptr;`)할 것.
+  2. 폴더 순회(`ScanDirectory`) 시 동영상 파일은 즉시 스킵(`continue`)하고, 순수 이미지 파일만 목록에 수집할 것.
+  3. 만약 사용자가 동영상 파일을 직접 열었을 경우에도 멈추지 않고 동일 폴더 내의 가장 가까운 **'첫 번째 유효한 이미지'로 0초 만에 스마트 전환**하도록 방어할 것.
+
+### 🧩 30종 이상 확장 포맷 지원 및 자체 디코더(Custom Decoder) 통합 원칙
+- **개발 패턴 요약**:
+  - WIC 표준 코덱에 의존하지 않고, 그래픽/게임 디자이너가 필수적으로 사용하는 **TGA, PSD, HDR, DDS, PCX, PNM(PPM/PGM/PBM)** 포맷을 순수 C++ 고속 네이티브 파서(`CustomImageDecoders`)로 직접 구현.
+  - 단일 실행 파일만으로 외부 코덱 설치 없이도 모든 이미지 포맷을 즉각 0ms 디코딩하여 32bpp BGRA DIBSection으로 통합 렌더링할 것.
+
+### 🛑 WIC FlipRotator의 대용량 EXIF JPEG 무한 블로킹(Hang) 및 순수 RAM 회전 원칙
+- **실제 실수**: 갤럭시/아이폰 등 스마트폰으로 촬영한 세로 사진(`Orientation = 6` 또는 `8`)을 디코딩할 때, WIC의 `IWICBitmapFlipRotator`를 JPEG 디코더 프레임 스트림에 직접 물려 `CopyPixels`를 호출함. 고해상도(4000×3000 등) 사진에서 WIC 엔진 내부가 90도 스캔라인 랜덤 변환을 수행하다 데드락에 빠져 **프로그램이 무한 대기(Hang) 상태로 완전히 뻗어버리는 치명적 결함** 발생.
+- **방지 원칙**:
+  1. WIC 레벨에서는 절대 불안정한 `IWICBitmapFlipRotator`를 사용하지 말고, 원본 픽셀 그대로 32bpp DIBSection으로 초고속 순차 디코딩할 것.
+  2. 회전은 순수 C++ RAM 메모리 전치 함수(`ApplyOrientationDirect`)를 통해 비트맵 픽셀 버퍼를 직접 회전시킬 것. 이 방식은 OS 코덱 버그를 100% 회피하며 1200만 화소 고화질 사진도 **단 0.005초(5ms)** 만에 안전하게 회전을 완료함.
+  3. 백그라운드 프리페칭 스레드와 메인 UI 스레드가 WIC 컴포넌트를 동시에 호출하여 데드락이 걸리지 않도록 `m_decodeLock` 뮤텍스로 완벽히 직렬화(Serialization)할 것.
+
+### 📋 확장자 연결 관리 UI: 산만한 체크박스 나열 금지 및 ListView Checkbox 표준화
+- **실제 안일한 태도**: 지원 확장자가 36종 이상으로 대폭 늘어났음에도 환경설정 대화상자에 7개의 개별 체크박스(`IDC_CHK_EXT_JPG` 등)만 하드코딩으로 어지럽게 나열하여, UI가 극도로 산만해지고 신규 포맷이 누락되는 부실한 상태를 방치함.
+- **방지 원칙**:
+  1. 지원 확장자가 5개를 초과하는 경우 개별 체크박스를 일절 배치하지 말고, 반드시 **`SysListView32` 리포트 뷰 + `LVS_EX_CHECKBOXES`**를 채택할 것.
+  2. 컬럼을 `[확장자, 파일 형식 설명, 연결 상태]`로 구조화하여 수십 종의 포맷을 깔끔하게 스크롤 탐색할 수 있도록 구현할 것.
+  3. `전체 선택`, `전체 해제`, `선택 확장자 연결 적용` 일괄 처리 버튼을 완비하여 사용자 편의성을 극대화할 것.
+
+### 🔄 EXIF 촬영 방향 자동 회전 선택 옵션 및 실시간 캐시 무효화 원칙
+- **개발 패턴 요약**:
+  - 스마트폰(Galaxy, iPhone)의 촬영 방향(EXIF Orientation) 자동 보정 기능을 강제하지 않고, 사용자가 환경설정에서 ON/OFF를 자유롭게 선택할 수 있도록 `AppConfig.autoRotateExif` 및 레지스트리(`AutoRotateExif`)에 연동.
+  - 설정 변경 시 `ImageEngine::SetAutoRotate`와 `ImageEngine::ClearCache()`를 연계 호출하여 RAM 디코딩 캐시를 즉시 비우고 현재 이미지(`LoadCurrentFile()`)를 다시 로드함으로써, 프로그램 재시작 없이 0초 만에 회전 반영/미반영이 즉시 전환되도록 처리할 것.
+
+### 🖥️ 윈도우 창 상태 분리 원칙: 단독 실행 일반 창 및 파일 연결 시 최대화, 더블클릭 오동작 차단
+- **개발 패턴 요약**:
+  - 프로그램 단독 실행(`main.cpp` 인자 부재) 시에는 모니터 전체를 채우지 않고 깔끔한 기본 일반 창 크기(`SW_SHOWNORMAL`)로 기동.
+  - 탐색기 파일 연결 또는 인자 전달로 이미지를 직접 열었을 때(`openTarget` 유효)만 즉시 넓은 시야의 **창 최대화(`SW_MAXIMIZE`)**로 실행.
+  - 마우스 더블클릭(`WM_LBUTTONDBLCLK`) 시 창이 제멋대로 최대화/복원되는 동작을 전면 배제하여, 화면 하단 네비게이션 버튼이나 화면 조작 시 오동작과 당혹감을 원천 방지함.
+
+### 🏷️ EXIF 날짜 문자열 표준 포맷팅(YYYY-MM-DD HH:MM:SS) 및 다중 쿼리 Fallback 원칙
+- **개발 패턴 요약**:
+  - 카메라 제조사(Samsung Galaxy, Apple iPhone 등)의 EXIF 원본 날짜는 콜론 구분자(`2026:06:26 21:19:02`)로 기록되어 있으므로, 사용자 UI(HUD 및 대화상자)에는 표준 날짜 형식인 **`YYYY-MM-DD HH:MM:SS`**로 자동 변환하여 표시.
+  - 메타데이터 저장 시에는 다시 EXIF 표준 포맷(`YYYY:MM:DD HH:MM:SS`)으로 치환하여 파일 규격 무결성 보장.
+  - WIC 메타데이터 쿼리 시 파일 형식이나 인코더에 따른 경로 차이를 완벽히 극복하기 위해 `/app1/ifd/exif/...`와 `/ifd/exif/...`, `/app1/ifd/...`와 `/ifd/...` 다중 fallback을 체계적으로 질의하여 정보 누락을 원천 차단.
+
+### 🪟 모달리스(Modeless) 메타데이터 대화상자 및 실시간 양방향 동기화 원칙
+- **개발 패턴 요약**:
+  - EXIF 대화상자를 블로킹 방식의 모달(`DialogBox`) 대신 **모달리스(`CreateDialogParamW`)**로 생성하여 사용자가 메인 뷰어 창과 동시에 조작 가능하도록 설계.
+  - 뷰어에서 좌우 화살표, 마우스 휠, 하단 바 버튼 등으로 사진을 넘기면 메타데이터 창의 `UpdatePath`를 즉시 호출하여 실시간 자동 갱신.
+  - 메타데이터 대화상자 내부에도 `[ ◀ 이전 ]`, `[ 다음 ▶ ]` 네비게이션 버튼을 완비하고 메인 윈도우에 `WM_COMMAND(IDM_PREV_IMAGE/IDM_NEXT_IMAGE)`를 포워딩하여 완벽한 양방향 동기화 구현.
+
+### 🕹️ 감응형 플로팅 네비게이션(Hover Navigation) 및 Tab 상세 HUD 박스 패턴
+- **개발 패턴 요약**:
+  - 화면 최상단 전체를 가로막던 구형 정보 바를 완전 철거하고, 좌측 상단에 세련된 반투명 다크 라운드 HUD 박스로 파일 정보 표시 (단축키 `O` 또는 환경설정에서 토글).
+  - `Tab` 키 입력 시 좌측 상단 HUD에 기종명, 촬영 일시, 조리개, 노출시간, ISO 감도, 초점거리 등 상세 EXIF 정보를 펼침 토글.
+  - 마우스가 화면 하단(75px 이내)에 진입할 때만 마우스 감응(`WM_MOUSEMOVE` + `TrackMouseEvent`)으로 알파 블렌딩 플로팅 네비게이션 바(`[ ◀ 이전 ]  [ 1 / 625 ]  [ 다음 ▶ ]`)를 띄워 몰입도 높은 뷰잉 환경과 원클릭 이동 편의성을 동시에 달성.

@@ -1,0 +1,93 @@
+#pragma once
+
+#include "Common.h"
+#include "ImageEngine.h"
+#include "ExifManager.h"
+#include "FileList.h"
+#include "MenuHelper.h"
+
+class MainWindow {
+public:
+    static MainWindow& Instance();
+
+    bool Create(HINSTANCE hInstance, int nCmdShow);
+    int Run();
+
+    void OpenFile(const std::wstring& filePath);
+    void NavigateNext();
+    void NavigatePrev();
+
+    HWND GetHWND() const { return m_hWnd; }
+
+private:
+    MainWindow();
+    ~MainWindow();
+
+    static LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+    LRESULT HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+
+    // 이미지 로드 및 계산
+    void LoadCurrentFile();
+    void RecalculateLayout();
+    void SetViewMode(ViewMode mode);
+    void ToggleFullscreen();
+    void ZoomAt(float newZoom, int mouseX, int mouseY);
+    void RotateCW();
+    void RotateCCW();
+    void FlipH();
+    void FlipV();
+    void CopyToClipboard();
+
+    // 렌더링
+    void OnPaint(HDC hdc);
+    void DrawTopLeftInfo(HDC hdc, const RECT& rcClient);
+    void DrawBottomNavBar(HDC hdc, const RECT& rcClient);
+
+    HINSTANCE m_hInstance = nullptr;
+    HWND m_hWnd = nullptr;
+
+    AppConfig m_config;
+    FileList m_fileList;
+
+    std::shared_ptr<LoadedImage> m_currentImage;
+    ViewMode m_viewMode = ViewMode::FitWindow;
+
+    // 좌측 상단 상세 메타데이터 표시 (Tab 키)
+    bool m_showDetailedExif = false;
+    ExifData m_currentExif;
+
+    // 회전 및 반전
+    int m_rotationAngle = 0; // 0, 90, 180, 270
+    bool m_flipH = false;
+    bool m_flipV = false;
+
+    // 줌 및 패닝
+    float m_zoom = 1.0f;
+    float m_fitZoom = 1.0f;
+    int m_offsetX = 0;
+    int m_offsetY = 0;
+
+    // 마우스 드래그 패닝
+    bool m_isDragging = false;
+    POINT m_lastMousePos = { 0, 0 };
+
+    // 하단 마우스 호버 네비게이션 컨트롤
+    bool m_showBottomNav = false;
+    bool m_hoverPrevBtn = false;
+    bool m_hoverNextBtn = false;
+    RECT m_rcPrevBtn = { 0, 0, 0, 0 };
+    RECT m_rcNextBtn = { 0, 0, 0, 0 };
+    bool m_mouseTracking = false;
+
+    // 전체화면 상태
+    bool m_isFullscreen = false;
+    WINDOWPLACEMENT m_prevPlacement = { sizeof(WINDOWPLACEMENT) };
+    DWORD m_prevStyle = 0;
+
+    // GIF 애니메이션 타이머
+    UINT_PTR m_animTimerId = 0;
+
+    // 리사이즈 디바운스
+    bool m_inSizeMove = false;
+};
+
