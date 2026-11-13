@@ -221,3 +221,14 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
   2. 탐색기 프로세스(`explorer.exe`) 내에서 동적 비트맵을 메뉴에 띄우기 위해서는 반드시 64비트 COM InProcServer DLL(`EasyPicShell.dll`)을 빌드하고 `SystemFileAssociations\image\ShellEx\ContextMenuHandlers` 및 36종 확장자에 등록해야 함.
   3. DWM 투명 처리 버그를 방지하기 위해 32bpp DIBSection 생성 시 모든 픽셀의 알파 채널을 255(`0xFF`)로 명시적 보정할 것.
   4. 설치 프로그램(`EasyInstall`) 패키징 시 `EasyPicShell.dll`을 메인 바이너리와 함께 단일 번들링하여 원스톱 배포를 완결할 것.
+
+### 🎴 셸 메뉴 썸네일: hbmpItem 한 줄 구김 맹점 및 IContextMenu3 오너드로우(Owner-Draw) 일체형 카드 렌더링 원칙
+- **실제 실수**: 셸 확장 DLL을 구현하면서 단순히 `MENUITEMINFO.hbmpItem`에 비트맵을 연결함. 그러나 Windows 메뉴는 기본 텍스트 한 줄 높이에 맞춰 비트맵을 옆에 덧붙이므로 "메뉴에 결합된 게 아니고 그 위에 띄운 느낌, 겉도는 느낌, 높이도 한 줄 수준으로 구림"이라는 치명적 불만 초래.
+- **방지 원칙**:
+  1. 썸네일 메뉴 항목에는 절대 단독 `hbmpItem`을 쓰지 말고, 반드시 **`IContextMenu3`의 `MFT_OWNERDRAW`** 방식을 채택할 것.
+  2. `WM_MEASUREITEM`에서 메뉴 항목 크기를 **너비 240px, 높이 150px (DPI 비례)**로 명시적으로 지정하여, 탐색기 메뉴 자체가 시원하고 큼직한 전용 프리뷰 사각형 공간을 확보하도록 강제할 것.
+  3. `WM_DRAWITEM`에서 더블 버퍼링 메모리 DC를 통해:
+     - 마우스 호버(선택) 상태에 따른 Windows 11 스타일 부드러운 라운드 하이라이트 배경
+     - 상단 중앙 고화질 비율 유지 썸네일 + 단정한 1px 카드 테두리
+     - 하단 파일명(Bold), 해상도(`4000 × 3000`), 용량(`3.2 MB`), 안내 문구를
+     하나의 완성된 일체형 프리뷰 카드 위젯으로 정갈하게 렌더링할 것.

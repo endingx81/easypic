@@ -5,6 +5,7 @@
 #include <shlwapi.h>
 #include <string>
 #include <vector>
+#include <algorithm>
 
 #pragma comment(lib, "shlwapi.lib")
 #pragma comment(lib, "windowscodecs.lib")
@@ -47,11 +48,35 @@ static std::wstring FormatFileSize(ULONGLONG bytes) {
     return buf;
 }
 
-// 썸네일 비트맵 생성 (최대 130x96)
-static HBITMAP CreateThumbnailBitmap(const std::wstring& filePath, UINT& outW, UINT& outH, ULONGLONG& outSize) {
+// EasyPic.exe 실행 경로 구하기
+static std::wstring GetEasyPicExePath() {
+    wchar_t path[MAX_PATH] = { 0 };
+    GetModuleFileNameW(g_hInst, path, MAX_PATH);
+    PathRemoveFileSpecW(path);
+    PathAppendW(path, L"EasyPic.exe");
+    if (PathFileExistsW(path)) return path;
+
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\EasyPic.exe", 0, KEY_READ, &hKey) == ERROR_SUCCESS) {
+        wchar_t regPath[MAX_PATH] = { 0 };
+        DWORD cb = sizeof(regPath);
+        if (RegQueryValueExW(hKey, nullptr, nullptr, nullptr, (LPBYTE)regPath, &cb) == ERROR_SUCCESS) {
+            RegCloseKey(hKey);
+            return regPath;
+        }
+        RegCloseKey(hKey);
+    }
+
+    return L"EasyPic.exe";
+}
+
+// 썸네일 비트맵 생성 (최대 가로 130px, 최대 세로 82px)
+static HBITMAP CreateThumbnailBitmap(const std::wstring& filePath, UINT& outW, UINT& outH, ULONGLONG& outSize, int& outThumbW, int& outThumbH, int dpi) {
     outW = 0;
     outH = 0;
     outSize = 0;
+    outThumbW = 0;
+    outThumbH = 0;
 
     WIN32_FILE_ATTRIBUTE_DATA fad;
     if (GetFileAttributesExW(filePath.c_str(), GetFileExInfoStandard, &fad)) {
@@ -88,12 +113,15 @@ static HBITMAP CreateThumbnailBitmap(const std::wstring& filePath, UINT& outW, U
         return nullptr;
     }
 
-    // 썸네일 목표 크기 계산 (최대 130x96, 비율 유지)
-    int maxThumbW = 130;
-    int maxThumbH = 96;
+    // 썸네일 목표 크기 계산 (DPI 스케일링 적용, 기본 130 x 82)
+    int maxThumbW = MulDiv(130, dpi, 96);
+    int maxThumbH = MulDiv(82, dpi, 96);
+
     float scale = (std::min)((float)maxThumbW / outW, (float)maxThumbH / outH);
     int thumbW = (std::max)(1, (int)(outW * scale));
     int thumbH = (std::max)(1, (int)(outH * scale));
+    outThumbW = thumbW;
+    outThumbH = thumbH;
 
     IWICBitmapScaler* pScaler = nullptr;
     hr = pFactory->CreateBitmapScaler(&pScaler);
@@ -135,11 +163,11 @@ static HBITMAP CreateThumbnailBitmap(const std::wstring& filePath, UINT& outW, U
             UINT bufSize = stride * thumbH;
             hr = pConverter->CopyPixels(nullptr, stride, bufSize, (BYTE*)pBits);
             if (SUCCEEDED(hr)) {
-                // 알파 채널을 255(완전 불투명)로 보정하여 DWM 투명 처리 버그 방지
+                // 알파 채널을 255(완전 불투명)로 보정
                 BYTE* pPixel = (BYTE*)pBits;
                 for (int y = 0; y < thumbH; ++y) {
                     for (int x = 0; x < thumbW; ++x) {
-                        pPixel[3] = 0xFF; // Alpha = 255
+                        pPixel[3] = 0xFF;
                         pPixel += 4;
                     }
                 }
@@ -159,33 +187,12 @@ static HBITMAP CreateThumbnailBitmap(const std::wstring& filePath, UINT& outW, U
     return hBmp;
 }
 
-// EasyPic.exe 실행 경로 구하기
-static std::wstring GetEasyPicExePath() {
-    wchar_t path[MAX_PATH] = { 0 };
-    GetModuleFileNameW(g_hInst, path, MAX_PATH);
-    PathRemoveFileSpecW(path);
-    PathAppendW(path, L"EasyPic.exe");
-    if (PathFileExistsW(path)) return path;
-
-    // 만약 dll과 같은 폴더에 없으면 레지스트리 App Paths에서 확인
-    HKEY hKey = nullptr;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\EasyPic.exe", 0, KEY_READ, &hKey) == ERROR_SUCCESS) {
-        wchar_t regPath[MAX_PATH] = { 0 };
-        DWORD cb = sizeof(regPath);
-        if (RegQueryValueExW(hKey, nullptr, nullptr, nullptr, (LPBYTE)regPath, &cb) == ERROR_SUCCESS) {
-            RegCloseKey(hKey);
-            return regPath;
-        }
-        RegCloseKey(hKey);
-    }
-
-    return L"EasyPic.exe";
-}
-
-// COM Shell Extension Class
-class EasyPicContextMenu : public IShellExtInit, public IContextMenu {
+// COM Shell Extension Class (IContextMenu3 지원으로 완벽한 Owner-Draw 프리뷰 카드 구현)
+class EasyPicContextMenu : public IShellExtInit, public IContextMenu3 {
 public:
-    EasyPicContextMenu() : m_cRef(1), m_hThumbBmp(nullptr), m_origW(0), m_origH(0), m_fileSize(0) {
+    EasyPicContextMenu()
+        : m_cRef(1), m_hThumbBmp(nullptr), m_origW(0), m_origH(0), m_fileSize(0),
+          m_thumbW(0), m_thumbH(0), m_cmdThumbId(0), m_dpi(96) {
         InterlockedIncrement(&g_cRefModule);
     }
 
@@ -208,6 +215,10 @@ public:
             *ppv = static_cast<IShellExtInit*>(this);
         } else if (IsEqualIID(riid, IID_IContextMenu)) {
             *ppv = static_cast<IContextMenu*>(this);
+        } else if (IsEqualIID(riid, IID_IContextMenu2)) {
+            *ppv = static_cast<IContextMenu2*>(this);
+        } else if (IsEqualIID(riid, IID_IContextMenu3)) {
+            *ppv = static_cast<IContextMenu3*>(this);
         } else {
             return E_NOINTERFACE;
         }
@@ -262,67 +273,49 @@ public:
         if (m_filePath.empty()) return MAKE_HRESULT(SEVERITY_SUCCESS, 0, 0);
         if (uFlags & (CMF_DEFAULTONLY | CMF_VERBSONLY)) return MAKE_HRESULT(SEVERITY_SUCCESS, 0, 0);
 
-        // 썸네일 비트맵 생성
+        // 현재 화면 DPI 확인
+        HDC hdcScreen = GetDC(nullptr);
+        m_dpi = GetDeviceCaps(hdcScreen, LOGPIXELSX);
+        ReleaseDC(nullptr, hdcScreen);
+        if (m_dpi < 96) m_dpi = 96;
+
+        // 썸네일 비트맵 생성 (DPI 비례 고화질)
         if (!m_hThumbBmp) {
-            m_hThumbBmp = CreateThumbnailBitmap(m_filePath, m_origW, m_origH, m_fileSize);
+            m_hThumbBmp = CreateThumbnailBitmap(m_filePath, m_origW, m_origH, m_fileSize, m_thumbW, m_thumbH, m_dpi);
         }
 
-        UINT idCmd = idCmdFirst;
+        m_cmdThumbId = idCmdFirst;
 
-        // 1. 구분선 삽입
+        // 1. 구분선
         InsertMenuW(hmenu, indexMenu++, MF_BYPOSITION | MF_SEPARATOR, 0, nullptr);
 
-        // 2. 메인 썸네일 미리보기 메뉴 항목
-        std::wstring fileName = PathFindFileNameW(m_filePath.c_str());
-        std::wstring mainTitle = L" " + fileName;
+        // 2. 오너드로우 프리뷰 카드 아이템 삽입 (완벽한 일체형 카드 위젯)
+        MENUITEMINFOW miiCard = { sizeof(MENUITEMINFOW) };
+        miiCard.fMask = MIIM_ID | MIIM_FTYPE | MIIM_DATA;
+        miiCard.fType = MFT_OWNERDRAW;
+        miiCard.wID = m_cmdThumbId;
+        miiCard.dwItemData = reinterpret_cast<ULONG_PTR>(this);
+        InsertMenuItemW(hmenu, indexMenu++, TRUE, &miiCard);
 
-        MENUITEMINFOW miiThumb = { sizeof(MENUITEMINFOW) };
-        miiThumb.fMask = MIIM_ID | MIIM_STRING | MIIM_FTYPE;
-        miiThumb.fType = MFT_STRING;
-        miiThumb.wID = idCmd++;
-        miiThumb.dwTypeData = (LPWSTR)mainTitle.c_str();
-
-        if (m_hThumbBmp) {
-            miiThumb.fMask |= MIIM_BITMAP;
-            miiThumb.hbmpItem = m_hThumbBmp; // 실제 썸네일 이미지 연결!
-        }
-
-        InsertMenuItemW(hmenu, indexMenu++, TRUE, &miiThumb);
-
-        // 3. 사진 해상도 및 용량 정보 항목 (클릭 시에도 열림)
-        wchar_t infoBuf[128] = { 0 };
-        std::wstring szStr = FormatFileSize(m_fileSize);
-        if (m_origW > 0 && m_origH > 0) {
-            swprintf_s(infoBuf, L"    %u × %u  (%s) - EasyPic으로 보기", m_origW, m_origH, szStr.c_str());
-        } else {
-            swprintf_s(infoBuf, L"    %s - EasyPic으로 보기", szStr.c_str());
-        }
-
-        MENUITEMINFOW miiInfo = { sizeof(MENUITEMINFOW) };
-        miiInfo.fMask = MIIM_ID | MIIM_STRING | MIIM_FTYPE;
-        miiInfo.fType = MFT_STRING;
-        miiInfo.wID = idCmd++;
-        miiInfo.dwTypeData = infoBuf;
-        InsertMenuItemW(hmenu, indexMenu++, TRUE, &miiInfo);
-
-        // 4. 구분선 삽입
+        // 3. 구분선
         InsertMenuW(hmenu, indexMenu++, MF_BYPOSITION | MF_SEPARATOR, 0, nullptr);
 
-        return MAKE_HRESULT(SEVERITY_SUCCESS, 0, (idCmd - idCmdFirst));
+        return MAKE_HRESULT(SEVERITY_SUCCESS, 0, 1);
     }
 
     STDMETHODIMP InvokeCommand(LPCMINVOKECOMMANDINFO pici) override {
         if (!pici) return E_INVALIDARG;
 
-        // 메뉴 항목이 클릭되었을 때 EasyPic.exe 실행
+        // 메뉴 항목 클릭 시 EasyPic.exe 최대화 실행
         std::wstring exePath = GetEasyPicExePath();
         std::wstring params = L"\"" + m_filePath + L"\"";
 
         SHELLEXECUTEINFOW sei = { sizeof(SHELLEXECUTEINFOW) };
+        sei.cbSize = sizeof(SHELLEXECUTEINFOW);
         sei.fMask = SEE_MASK_FLAG_NO_UI;
         sei.lpFile = exePath.c_str();
         sei.lpParameters = params.c_str();
-        sei.nShow = SW_MAXIMIZE; // 최대화로 열기
+        sei.nShow = SW_MAXIMIZE;
 
         if (ShellExecuteExW(&sei)) {
             return S_OK;
@@ -342,6 +335,153 @@ public:
         return E_INVALIDARG;
     }
 
+    // IContextMenu2
+    STDMETHODIMP HandleMenuMsg(UINT uMsg, WPARAM wParam, LPARAM lParam) override {
+        LRESULT res = 0;
+        return HandleMenuMsg2(uMsg, wParam, lParam, &res);
+    }
+
+    // IContextMenu3 (WM_MEASUREITEM 및 WM_DRAWITEM 처리로 시원하고 넓은 전용 카드 공간 확보)
+    STDMETHODIMP HandleMenuMsg2(UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT* plResult) override {
+        if (plResult) *plResult = 0;
+
+        switch (uMsg) {
+        case WM_MEASUREITEM: {
+            MEASUREITEMSTRUCT* pMis = reinterpret_cast<MEASUREITEMSTRUCT*>(lParam);
+            if (pMis && pMis->CtlType == ODT_MENU && pMis->itemID == m_cmdThumbId) {
+                // 너비 240px, 높이 150px (DPI 비례 확장) 넉넉한 전용 공간 확보!
+                pMis->itemWidth = MulDiv(240, m_dpi, 96);
+                pMis->itemHeight = MulDiv(150, m_dpi, 96);
+                if (plResult) *plResult = TRUE;
+                return S_OK;
+            }
+            break;
+        }
+        case WM_DRAWITEM: {
+            DRAWITEMSTRUCT* pDis = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
+            if (pDis && pDis->CtlType == ODT_MENU && pDis->itemID == m_cmdThumbId) {
+                DrawOwnerPreviewCard(pDis);
+                if (plResult) *plResult = TRUE;
+                return S_OK;
+            }
+            break;
+        }
+        }
+        return S_OK;
+    }
+
+private:
+    void DrawOwnerPreviewCard(DRAWITEMSTRUCT* pDis) {
+        HDC hdc = pDis->hDC;
+        RECT rc = pDis->rcItem;
+        int w = rc.right - rc.left;
+        int h = rc.bottom - rc.top;
+
+        // 더블 버퍼링 메모리 DC 생성
+        HDC hdcMem = CreateCompatibleDC(hdc);
+        HBITMAP hBmpMem = CreateCompatibleBitmap(hdc, w, h);
+        HBITMAP hOldBmp = (HBITMAP)SelectObject(hdcMem, hBmpMem);
+
+        RECT memRc = { 0, 0, w, h };
+        bool isSelected = (pDis->itemState & ODS_SELECTED) != 0;
+
+        // 1. 배경 렌더링
+        COLORREF clrBg = GetSysColor(COLOR_MENU);
+        HBRUSH hbrBg = CreateSolidBrush(clrBg);
+        FillRect(hdcMem, &memRc, hbrBg);
+        DeleteObject(hbrBg);
+
+        // 호버/선택 시 Windows 11 스타일 부드러운 라운드 하이라이트 박스
+        if (isSelected) {
+            RECT hlRc = memRc;
+            InflateRect(&hlRc, -2, -2);
+            HBRUSH hbrHl = CreateSolidBrush(RGB(222, 237, 250)); // 부드러운 스카이블루
+            HPEN hpenHl = CreatePen(PS_SOLID, 1, RGB(120, 180, 240));
+            HGDIOBJ oldBr = SelectObject(hdcMem, hbrHl);
+            HGDIOBJ oldPen = SelectObject(hdcMem, hpenHl);
+            RoundRect(hdcMem, hlRc.left, hlRc.top, hlRc.right, hlRc.bottom, 8, 8);
+            SelectObject(hdcMem, oldBr);
+            SelectObject(hdcMem, oldPen);
+            DeleteObject(hbrHl);
+            DeleteObject(hpenHl);
+        }
+
+        // 2. 썸네일 이미지 중앙 배치 및 렌더링
+        int thumbAreaTop = MulDiv(8, m_dpi, 96);
+        if (m_hThumbBmp && m_thumbW > 0 && m_thumbH > 0) {
+            int thumbX = (w - m_thumbW) / 2;
+            int thumbY = thumbAreaTop;
+
+            // 썸네일 그림자/외곽선 (1px 단정한 카드 프레임)
+            RECT borderRc = { thumbX - 1, thumbY - 1, thumbX + m_thumbW + 1, thumbY + m_thumbH + 1 };
+            HBRUSH hbrBorder = CreateSolidBrush(RGB(190, 190, 190));
+            FrameRect(hdcMem, &borderRc, hbrBorder);
+            DeleteObject(hbrBorder);
+
+            // 썸네일 비트맵 고속 복사
+            HDC hdcThumb = CreateCompatibleDC(hdcMem);
+            HBITMAP hOldThumb = (HBITMAP)SelectObject(hdcThumb, m_hThumbBmp);
+            BitBlt(hdcMem, thumbX, thumbY, m_thumbW, m_thumbH, hdcThumb, 0, 0, SRCCOPY);
+            SelectObject(hdcThumb, hOldThumb);
+            DeleteDC(hdcThumb);
+        }
+
+        // 3. 텍스트 라벨 렌더링 (일체형 프리뷰 타이포그래피)
+        SetBkMode(hdcMem, TRANSPARENT);
+        int textY = thumbAreaTop + m_thumbH + MulDiv(7, m_dpi, 96);
+
+        // (1) 파일명 (Bold 9pt)
+        HFONT hFontBold = CreateFontW(
+            -MulDiv(9, m_dpi, 96), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"맑은 고딕"
+        );
+        HGDIOBJ oldFont = SelectObject(hdcMem, hFontBold);
+        SetTextColor(hdcMem, RGB(25, 25, 25));
+
+        std::wstring fileName = PathFindFileNameW(m_filePath.c_str());
+        RECT rcName = { MulDiv(8, m_dpi, 96), textY, w - MulDiv(8, m_dpi, 96), textY + MulDiv(17, m_dpi, 96) };
+        DrawTextW(hdcMem, fileName.c_str(), -1, &rcName, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+        // (2) 해상도 및 용량 정보 (Regular 8.5pt)
+        HFONT hFontInfo = CreateFontW(
+            -MulDiv(8, m_dpi, 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"맑은 고딕"
+        );
+        SelectObject(hdcMem, hFontInfo);
+        SetTextColor(hdcMem, RGB(90, 95, 105));
+
+        wchar_t szInfo[128] = { 0 };
+        std::wstring szBytes = FormatFileSize(m_fileSize);
+        if (m_origW > 0 && m_origH > 0) {
+            swprintf_s(szInfo, L"%u × %u  •  %s", m_origW, m_origH, szBytes.c_str());
+        } else {
+            swprintf_s(szInfo, L"%s", szBytes.c_str());
+        }
+
+        int infoY = textY + MulDiv(18, m_dpi, 96);
+        RECT rcInfo = { MulDiv(8, m_dpi, 96), infoY, w - MulDiv(8, m_dpi, 96), infoY + MulDiv(15, m_dpi, 96) };
+        DrawTextW(hdcMem, szInfo, -1, &rcInfo, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+        // (3) "EasyPic으로 크게 보기" 안내 (8pt 블루 텍스트)
+        SetTextColor(hdcMem, RGB(0, 102, 204));
+        int hintY = infoY + MulDiv(16, m_dpi, 96);
+        RECT rcHint = { MulDiv(8, m_dpi, 96), hintY, w - MulDiv(8, m_dpi, 96), hintY + MulDiv(14, m_dpi, 96) };
+        DrawTextW(hdcMem, L"클릭하여 EasyPic으로 열기", -1, &rcHint, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+        SelectObject(hdcMem, oldFont);
+        DeleteObject(hFontBold);
+        DeleteObject(hFontInfo);
+
+        // 화면 DC로 일괄 전송 (깜빡임 제로)
+        BitBlt(hdc, rc.left, rc.top, w, h, hdcMem, 0, 0, SRCCOPY);
+
+        SelectObject(hdcMem, hOldBmp);
+        DeleteObject(hBmpMem);
+        DeleteDC(hdcMem);
+    }
+
 private:
     LONG m_cRef;
     std::wstring m_filePath;
@@ -349,6 +489,10 @@ private:
     UINT m_origW;
     UINT m_origH;
     ULONGLONG m_fileSize;
+    int m_thumbW;
+    int m_thumbH;
+    UINT m_cmdThumbId;
+    int m_dpi;
 };
 
 // ClassFactory

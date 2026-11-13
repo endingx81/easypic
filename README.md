@@ -43,9 +43,10 @@ Windows OS 환경에서 대용량 고화질 사진 및 이미지를 지연 없�
    - 단독 실행 시 일반 기본 크기 창으로 가볍게 실행
    - 파일 연결 또는 이미지 인자로 실행 시 즉시 넓은 시야의 최대화(Maximize)로 실행
    - 화면이나 버튼 더블클릭 시 불필요하게 최대화되는 현상 전면 제거
-10. **알씨/꿀뷰 스타일 탐색기 우클릭 메뉴 실시간 썸네일(사진 미리보기) 렌더러 (`EasyPicShell.dll`)**:
-    - Windows 탐색기에서 어떤 그림 파일이든 마우스 우클릭 시, 텍스트만 나오는 것이 아니라 **메뉴 항목 자체에 해당 사진의 실제 썸네일(미리보기 그림)과 해상도/파일 크기가 큼직하게 렌더링**됨!
-    - 메뉴의 썸네일이나 파일 정보 항목을 클릭하면 즉시 EasyPic 뷰어가 최대화로 열려 원본 이미지를 초고속 뷰잉 가능
+10. **탐색기 우클릭 메뉴 완벽 일체형 150px 프리뷰 카드 (`IContextMenu3` 오너드로우)**:
+    - 텍스트 한 줄 위에 비트맵이 억지로 얹혀 겉돌던 방식을 탈피하고, 알씨/꿀뷰 스타일의 **높이 150px, 너비 240px의 시원하고 넉넉한 전용 프리뷰 카드 공간을 탐색기 메뉴 자체에 완벽 결합**
+    - 중앙 고화질 썸네일(비율 유지), 단정한 1px 테두리, 파일명, 해상도(`4000 × 3000`), 용량(`3.2 MB`), 바로가기 안내 문구를 정돈된 타이포그래피로 일체감 있게 렌더링
+    - 마우스 호버 시 Windows 11 스타일의 부드러운 스카이블루 하이라이트 제공 및 원클릭 최대화 실행
 11. **단축키 완벽 지원 & 휴지통 안전 삭제**:
     - `Del` 키로 Windows 휴지통으로 안전하게 이동 (`Ctrl+Z` 복구 가능)
 
@@ -80,5 +81,5 @@ Windows OS 환경에서 대용량 고화질 사진 및 이미지를 지연 없�
 
 ## 📦 배포 파일
 
-- **설치 프로그램**: [EasyPicSetup.exe](file:///d:/coding/visualstudio/easypic/dist/EasyPicSetup.exe) (EasyInstall v1.0.8 셸 확장 번들)
-- **무설치 포터블**: [EasyPic_v1.0.8_Portable.zip](file:///d:/coding/visualstudio/easypic/dist/EasyPic_v1.0.8_Portable.zip)
+- **설치 프로그램**: [EasyPicSetup.exe](file:///d:/coding/visualstudio/easypic/dist/EasyPicSetup.exe) (EasyInstall v1.0.9 오너드로우 셸 확장 번들)
+- **무설치 포터블**: [EasyPic_v1.0.9_Portable.zip](file:///d:/coding/visualstudio/easypic/dist/EasyPic_v1.0.9_Portable.zip)
