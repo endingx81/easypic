@@ -64,9 +64,6 @@ int WINAPI wWinMain(
         return 1;
     }
 
-    // 최초 실행 시 또는 필요 시 기본 앱 및 ProgID 등록
-    FileAssociation::RegisterCapabilities();
-
     // 6. 메인 뷰어 윈도우 생성 (그림 파일을 열었을 때만 최대화, 단독 실행 시 일반 창 크기)
     int showCmd = openTarget.empty() ? SW_SHOWNORMAL : SW_MAXIMIZE;
     if (!MainWindow::Instance().Create(hInstance, showCmd)) {

@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include "CustomImageDecoders.h"
 
 #pragma comment(lib, "shlwapi.lib")
 #pragma comment(lib, "windowscodecs.lib")
@@ -70,7 +71,7 @@ static std::wstring GetEasyPicExePath() {
     return L"EasyPic.exe";
 }
 
-// 썸네일 비트맵 생성 (최대 가로 130px, 최대 세로 82px)
+// 썸네일 비트맵 생성 (최대 가로 228px, 최대 세로 138px, WIC 및 PSD/TGA 등 자체 디코더 완벽 통합)
 static HBITMAP CreateThumbnailBitmap(const std::wstring& filePath, UINT& outW, UINT& outH, ULONGLONG& outSize, int& outThumbW, int& outThumbH, int dpi) {
     outW = 0;
     outH = 0;
@@ -90,30 +91,59 @@ static HBITMAP CreateThumbnailBitmap(const std::wstring& filePath, UINT& outW, U
     HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pFactory));
     if (FAILED(hr) || !pFactory) return nullptr;
 
-    IWICBitmapDecoder* pDecoder = nullptr;
-    hr = pFactory->CreateDecoderFromFilename(filePath.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &pDecoder);
-    if (FAILED(hr) || !pDecoder) {
+    IWICBitmapSource* pOriginalSource = nullptr;
+    HBITMAP hCustomBmp = nullptr;
+
+    // 1. PSD, TGA, HDR, DDS, PCX, PNM 등 커스텀 포맷 우선 검사
+    if (CustomImageDecoders::IsCustomFormat(filePath)) {
+        hCustomBmp = CustomImageDecoders::Decode(filePath, outW, outH);
+        if (hCustomBmp && outW > 0 && outH > 0) {
+            IWICBitmap* pWicBmp = nullptr;
+            hr = pFactory->CreateBitmapFromHBITMAP(hCustomBmp, nullptr, WICBitmapUseAlpha, &pWicBmp);
+            if (SUCCEEDED(hr) && pWicBmp) {
+                pOriginalSource = pWicBmp;
+            }
+            DeleteObject(hCustomBmp);
+            hCustomBmp = nullptr;
+        }
+    }
+
+    // 2. 표준 WIC 디코더 시도 (JPG, PNG, GIF, BMP, WEBP, TIFF 등)
+    if (!pOriginalSource) {
+        IWICBitmapDecoder* pDecoder = nullptr;
+        hr = pFactory->CreateDecoderFromFilename(filePath.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &pDecoder);
+        if (SUCCEEDED(hr) && pDecoder) {
+            IWICBitmapFrameDecode* pFrame = nullptr;
+            hr = pDecoder->GetFrame(0, &pFrame);
+            if (SUCCEEDED(hr) && pFrame) {
+                pFrame->GetSize(&outW, &outH);
+                pOriginalSource = pFrame;
+            }
+            pDecoder->Release();
+        }
+    }
+
+    // 3. WIC가 실패했을 때 CustomImageDecoders fallback 시도
+    if (!pOriginalSource) {
+        hCustomBmp = CustomImageDecoders::Decode(filePath, outW, outH);
+        if (hCustomBmp && outW > 0 && outH > 0) {
+            IWICBitmap* pWicBmp = nullptr;
+            hr = pFactory->CreateBitmapFromHBITMAP(hCustomBmp, nullptr, WICBitmapUseAlpha, &pWicBmp);
+            if (SUCCEEDED(hr) && pWicBmp) {
+                pOriginalSource = pWicBmp;
+            }
+            DeleteObject(hCustomBmp);
+            hCustomBmp = nullptr;
+        }
+    }
+
+    if (!pOriginalSource || outW == 0 || outH == 0) {
+        if (pOriginalSource) pOriginalSource->Release();
         pFactory->Release();
         return nullptr;
     }
 
-    IWICBitmapFrameDecode* pFrame = nullptr;
-    hr = pDecoder->GetFrame(0, &pFrame);
-    if (FAILED(hr) || !pFrame) {
-        pDecoder->Release();
-        pFactory->Release();
-        return nullptr;
-    }
-
-    pFrame->GetSize(&outW, &outH);
-    if (outW == 0 || outH == 0) {
-        pFrame->Release();
-        pDecoder->Release();
-        pFactory->Release();
-        return nullptr;
-    }
-
-    // 썸네일 목표 크기 계산 (텍스트 없이 사진으로 꽉 채우기, 기본 228 x 138)
+    // 4. 썸네일 목표 크기 계산 (텍스트 없이 사진으로 꽉 채우기, 기본 228 x 138)
     int maxThumbW = MulDiv(228, dpi, 96);
     int maxThumbH = MulDiv(138, dpi, 96);
 
@@ -126,13 +156,13 @@ static HBITMAP CreateThumbnailBitmap(const std::wstring& filePath, UINT& outW, U
     IWICBitmapScaler* pScaler = nullptr;
     hr = pFactory->CreateBitmapScaler(&pScaler);
     if (SUCCEEDED(hr) && pScaler) {
-        pScaler->Initialize(pFrame, thumbW, thumbH, WICBitmapInterpolationModeFant);
+        pScaler->Initialize(pOriginalSource, thumbW, thumbH, WICBitmapInterpolationModeFant);
     }
 
     IWICFormatConverter* pConverter = nullptr;
     hr = pFactory->CreateFormatConverter(&pConverter);
     if (SUCCEEDED(hr) && pConverter) {
-        IWICBitmapSource* pSource = pScaler ? (IWICBitmapSource*)pScaler : (IWICBitmapSource*)pFrame;
+        IWICBitmapSource* pSource = pScaler ? (IWICBitmapSource*)pScaler : pOriginalSource;
         pConverter->Initialize(
             pSource,
             GUID_WICPixelFormat32bppBGRA,
@@ -180,8 +210,7 @@ static HBITMAP CreateThumbnailBitmap(const std::wstring& filePath, UINT& outW, U
 
     if (pConverter) pConverter->Release();
     if (pScaler) pScaler->Release();
-    pFrame->Release();
-    pDecoder->Release();
+    pOriginalSource->Release();
     pFactory->Release();
 
     return hBmp;
