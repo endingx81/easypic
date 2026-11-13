@@ -147,22 +147,72 @@ void ImageEngine::PrefetchWorkerLoop() {
     CoUninitialize();
 }
 
-static HBITMAP CreateHBITMAPFromWIC(IWICImagingFactory* pFactory, IWICBitmapSource* pSource, UINT width, UINT height) {
+static bool CheckAlpha(HBITMAP hBmp, UINT width, UINT height, bool& outHasAlpha) {
+    outHasAlpha = false;
+    if (!hBmp || width == 0 || height == 0) return false;
+
+    DIBSECTION ds;
+    if (GetObjectW(hBmp, sizeof(ds), &ds) == 0 || !ds.dsBm.bmBits) return false;
+
+    const uint32_t* p = (const uint32_t*)ds.dsBm.bmBits;
+    size_t count = (size_t)width * height;
+    bool anyTransparent = false;
+    bool anyOpaque = false;
+
+    for (size_t i = 0; i < count; ++i) {
+        uint8_t a = (uint8_t)(p[i] >> 24);
+        if (a < 255) {
+            anyTransparent = true;
+        }
+        if (a > 0) {
+            anyOpaque = true;
+        }
+        if (anyTransparent && anyOpaque) {
+            outHasAlpha = true;
+            return true;
+        }
+    }
+
+    if (anyTransparent && !anyOpaque) {
+        uint32_t* pMutable = (uint32_t*)ds.dsBm.bmBits;
+        for (size_t i = 0; i < count; ++i) {
+            pMutable[i] |= 0xFF000000;
+        }
+        outHasAlpha = false;
+        return true;
+    }
+
+    outHasAlpha = anyTransparent;
+    return true;
+}
+
+static HBITMAP CreateHBITMAPFromWIC(IWICImagingFactory* pFactory, IWICBitmapSource* pSource, UINT width, UINT height, bool& outHasAlpha) {
+    outHasAlpha = false;
     IWICFormatConverter* pConverter = nullptr;
     HRESULT hr = pFactory->CreateFormatConverter(&pConverter);
     if (FAILED(hr)) return nullptr;
 
     hr = pConverter->Initialize(
         pSource,
-        GUID_WICPixelFormat32bppBGRA,
+        GUID_WICPixelFormat32bppPBGRA,
         WICBitmapDitherTypeNone,
         nullptr,
         0.0f,
         WICBitmapPaletteTypeCustom
     );
     if (FAILED(hr)) {
-        pConverter->Release();
-        return nullptr;
+        hr = pConverter->Initialize(
+            pSource,
+            GUID_WICPixelFormat32bppBGRA,
+            WICBitmapDitherTypeNone,
+            nullptr,
+            0.0f,
+            WICBitmapPaletteTypeCustom
+        );
+        if (FAILED(hr)) {
+            pConverter->Release();
+            return nullptr;
+        }
     }
 
     BITMAPINFO bmi = {};
@@ -185,6 +235,8 @@ static HBITMAP CreateHBITMAPFromWIC(IWICImagingFactory* pFactory, IWICBitmapSour
         if (FAILED(hr)) {
             DeleteObject(hBitmap);
             hBitmap = nullptr;
+        } else {
+            CheckAlpha(hBitmap, width, height, outHasAlpha);
         }
     }
 
@@ -325,6 +377,7 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeFileInternal(const std::wstring&
             f.width = custW;
             f.height = custH;
             f.delayMs = 100;
+            CheckAlpha(hCustBmp, custW, custH, f.hasAlpha);
             loaded->frames.push_back(f);
             return loaded;
         }
@@ -359,6 +412,7 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeFileInternal(const std::wstring&
             f.width = custW;
             f.height = custH;
             f.delayMs = 100;
+            CheckAlpha(hCustBmp, custW, custH, f.hasAlpha);
             loaded->frames.push_back(f);
             return loaded;
         }
@@ -430,8 +484,9 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeFileInternal(const std::wstring&
         LogDebug(L"[ImageEngine::DecodeFileInternal] Frame[%u] size: %u x %u, orientation: %d", i, w, h, loaded->orientation);
 
         // 1. WIC를 통해 원본 프레임을 32bpp DIBSection으로 초고속 디코딩 (0ms)
-        HBITMAP hBmp = CreateHBITMAPFromWIC(m_pWICFactory, pFrame, w, h);
-        LogDebug(L"[ImageEngine::DecodeFileInternal] CreateHBITMAPFromWIC returned hBmp=%p", hBmp);
+        bool frameHasAlpha = false;
+        HBITMAP hBmp = CreateHBITMAPFromWIC(m_pWICFactory, pFrame, w, h, frameHasAlpha);
+        LogDebug(L"[ImageEngine::DecodeFileInternal] CreateHBITMAPFromWIC returned hBmp=%p, hasAlpha=%d", hBmp, frameHasAlpha);
 
         // 2. EXIF 자동 회전 적용 (옵션 활성화 및 Orientation > 1인 경우 안전한 순수 RAM 메모리 전치 연산)
         if (m_autoRotate && hBmp && i == 0 && loaded->orientation > 1) {
@@ -447,6 +502,7 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeFileInternal(const std::wstring&
             f.hBitmap = hBmp;
             f.width = w;
             f.height = h;
+            f.hasAlpha = frameHasAlpha;
 
             // 프레임 딜레이 (애니메이션 GIF)
             f.delayMs = 100;

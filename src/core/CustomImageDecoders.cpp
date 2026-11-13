@@ -261,10 +261,11 @@ HBITMAP CustomImageDecoders::DecodePSD(const std::wstring& path, UINT& outW, UIN
 
     uint32_t* pDest = (uint32_t*)pBits;
     for (size_t i = 0; i < totalPixels; ++i) {
-        uint8_t r = channelR[i];
-        uint8_t g = channelG[i];
-        uint8_t b = channelB[i];
-        uint8_t a = channelA[i];
+        uint8_t a = (channels > 3) ? channelA[i] : 255;
+        // Pre-multiplied Alpha: GDI AlphaBlend 및 체커보드 합성 완벽 호환
+        uint8_t r = (uint8_t)((uint32_t)channelR[i] * a / 255);
+        uint8_t g = (uint8_t)((uint32_t)channelG[i] * a / 255);
+        uint8_t b = (uint8_t)((uint32_t)channelB[i] * a / 255);
         pDest[i] = (a << 24) | (r << 16) | (g << 8) | b;
     }
 

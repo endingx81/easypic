@@ -7,6 +7,7 @@ struct ImageFrame {
     UINT width = 0;
     UINT height = 0;
     UINT delayMs = 100; // GIF animation delay
+    bool hasAlpha = false;
 };
 
 struct LoadedImage {

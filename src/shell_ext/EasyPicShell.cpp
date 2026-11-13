@@ -163,14 +163,24 @@ static HBITMAP CreateThumbnailBitmap(const std::wstring& filePath, UINT& outW, U
     hr = pFactory->CreateFormatConverter(&pConverter);
     if (SUCCEEDED(hr) && pConverter) {
         IWICBitmapSource* pSource = pScaler ? (IWICBitmapSource*)pScaler : pOriginalSource;
-        pConverter->Initialize(
+        hr = pConverter->Initialize(
             pSource,
-            GUID_WICPixelFormat32bppBGRA,
+            GUID_WICPixelFormat32bppPBGRA,
             WICBitmapDitherTypeNone,
             nullptr,
             0.0,
             WICBitmapPaletteTypeCustom
         );
+        if (FAILED(hr)) {
+            pConverter->Initialize(
+                pSource,
+                GUID_WICPixelFormat32bppBGRA,
+                WICBitmapDitherTypeNone,
+                nullptr,
+                0.0,
+                WICBitmapPaletteTypeCustom
+            );
+        }
     }
 
     HBITMAP hBmp = nullptr;
@@ -193,12 +203,46 @@ static HBITMAP CreateThumbnailBitmap(const std::wstring& filePath, UINT& outW, U
             UINT bufSize = stride * thumbH;
             hr = pConverter->CopyPixels(nullptr, stride, bufSize, (BYTE*)pBits);
             if (SUCCEEDED(hr)) {
-                // 알파 채널을 255(완전 불투명)로 보정
-                BYTE* pPixel = (BYTE*)pBits;
+                // 알파 투명 픽셀이 존재하는지 검사
+                bool hasAlpha = false;
                 for (int y = 0; y < thumbH; ++y) {
+                    const BYTE* row = (const BYTE*)pBits + (y * stride);
                     for (int x = 0; x < thumbW; ++x) {
-                        pPixel[3] = 0xFF;
-                        pPixel += 4;
+                        if (row[x * 4 + 3] < 255) {
+                            hasAlpha = true;
+                            break;
+                        }
+                    }
+                    if (hasAlpha) break;
+                }
+
+                if (hasAlpha) {
+                    // 체커보드 패턴(8x8 흰색 255 / 연회색 228) 위에 Pre-multiplied Alpha 합성
+                    for (int y = 0; y < thumbH; ++y) {
+                        BYTE* pPixel = (BYTE*)pBits + (y * stride);
+                        for (int x = 0; x < thumbW; ++x) {
+                            BYTE a = pPixel[3];
+                            if (a < 255) {
+                                BYTE bg = (((x / 8) + (y / 8)) % 2 == 0) ? 255 : 228;
+                                int invA = 255 - a;
+                                pPixel[0] = (BYTE)(pPixel[0] + (bg * invA) / 255); // B
+                                pPixel[1] = (BYTE)(pPixel[1] + (bg * invA) / 255); // G
+                                pPixel[2] = (BYTE)(pPixel[2] + (bg * invA) / 255); // R
+                                pPixel[3] = 0xFF; // 탐색기 메뉴 렌더링을 위해 불투명 처리
+                            } else {
+                                pPixel[3] = 0xFF;
+                            }
+                            pPixel += 4;
+                        }
+                    }
+                } else {
+                    // 알파 없는 일반 이미지는 0xFF로 일괄 불투명화
+                    for (int y = 0; y < thumbH; ++y) {
+                        BYTE* pPixel = (BYTE*)pBits + (y * stride);
+                        for (int x = 0; x < thumbW; ++x) {
+                            pPixel[3] = 0xFF;
+                            pPixel += 4;
+                        }
                     }
                 }
             } else {

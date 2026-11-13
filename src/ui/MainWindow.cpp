@@ -745,6 +745,44 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
     return DefWindowProcW(hWnd, uMsg, wParam, lParam);
 }
 
+// 8x8 화이트/연회색 그래픽 툴 표준 체커보드 패턴 브러시 (투명 배경 표현)
+static HBRUSH GetCheckerboardBrush() {
+    static HBRUSH s_hBrush = nullptr;
+    if (!s_hBrush) {
+        const int cellSize = 8;
+        const int bmpSize = cellSize * 2; // 16x16
+        BITMAPINFO bmi = {};
+        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bmi.bmiHeader.biWidth = bmpSize;
+        bmi.bmiHeader.biHeight = bmpSize;
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB;
+
+        uint32_t pixels[16 * 16];
+        uint32_t c1 = 0xFFFFFFFF; // 흰색 (255, 255, 255)
+        uint32_t c2 = 0xFFE4E4E4; // 연회색 (228, 228, 228)
+
+        for (int y = 0; y < bmpSize; ++y) {
+            for (int x = 0; x < bmpSize; ++x) {
+                int cellX = x / cellSize;
+                int cellY = y / cellSize;
+                pixels[y * bmpSize + x] = ((cellX + cellY) % 2 == 0) ? c1 : c2;
+            }
+        }
+
+        HDC hdcScreen = GetDC(nullptr);
+        HBITMAP hBmp = CreateDIBitmap(hdcScreen, &bmi.bmiHeader, CBM_INIT, pixels, &bmi, DIB_RGB_COLORS);
+        ReleaseDC(nullptr, hdcScreen);
+
+        if (hBmp) {
+            s_hBrush = CreatePatternBrush(hBmp);
+            DeleteObject(hBmp);
+        }
+    }
+    return s_hBrush;
+}
+
 void MainWindow::OnPaint(HDC hdc) {
     RECT rc;
     GetClientRect(m_hWnd, &rc);
@@ -786,45 +824,115 @@ void MainWindow::OnPaint(HDC hdc) {
                 dstH = (int)(srcW * m_zoom);
             }
 
-            // 단순 회전/반전 좌표 계산 및 렌더링
-            if (m_rotationAngle == 0 && !m_flipH && !m_flipV) {
-                StretchBlt(hdcMem, m_offsetX, m_offsetY, dstW, dstH,
-                    hdcSrc, 0, 0, srcW, srcH, SRCCOPY);
-            } else {
-                // PlgBlt (평행사변형 변환)으로 고속 회전 및 반전
-                POINT pts[3]; // TopLeft, TopRight, BottomLeft
-                int left = m_offsetX;
-                int top = m_offsetY;
-                int right = m_offsetX + dstW;
-                int bottom = m_offsetY + dstH;
+            // 투명 알파 채널 유무에 따른 렌더링 분기
+            if (curFrame.hasAlpha) {
+                RECT rcImg = { m_offsetX, m_offsetY, m_offsetX + dstW, m_offsetY + dstH };
 
-                if (m_flipH) std::swap(left, right);
-                if (m_flipV) std::swap(top, bottom);
+                if (m_rotationAngle == 0 && !m_flipH && !m_flipV) {
+                    // 체커보드 패턴 채우기 (패닝과 일치하도록 브러시 원점 설정)
+                    int orgX = (m_offsetX % 16 + 16) % 16;
+                    int orgY = (m_offsetY % 16 + 16) % 16;
+                    SetBrushOrgEx(hdcMem, orgX, orgY, nullptr);
+                    FillRect(hdcMem, &rcImg, GetCheckerboardBrush());
 
-                switch (m_rotationAngle) {
-                case 0:
-                    pts[0] = { left, top };
-                    pts[1] = { right, top };
-                    pts[2] = { left, bottom };
-                    break;
-                case 90:
-                    pts[0] = { right, top };
-                    pts[1] = { right, bottom };
-                    pts[2] = { left, top };
-                    break;
-                case 180:
-                    pts[0] = { right, bottom };
-                    pts[1] = { left, bottom };
-                    pts[2] = { right, top };
-                    break;
-                case 270:
-                    pts[0] = { left, bottom };
-                    pts[1] = { left, top };
-                    pts[2] = { right, bottom };
-                    break;
+                    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+                    GdiAlphaBlend(hdcMem, m_offsetX, m_offsetY, dstW, dstH,
+                        hdcSrc, 0, 0, srcW, srcH, bf);
+                } else {
+                    int orgX = (m_offsetX % 16 + 16) % 16;
+                    int orgY = (m_offsetY % 16 + 16) % 16;
+                    SetBrushOrgEx(hdcMem, orgX, orgY, nullptr);
+                    FillRect(hdcMem, &rcImg, GetCheckerboardBrush());
+
+                    HDC hdcTemp = CreateCompatibleDC(hdc);
+                    HBITMAP hbmTemp = CreateCompatibleBitmap(hdc, srcW, srcH);
+                    HGDIOBJ oldTempBm = SelectObject(hdcTemp, hbmTemp);
+
+                    RECT rcSrcTemp = { 0, 0, srcW, srcH };
+                    SetBrushOrgEx(hdcTemp, 0, 0, nullptr);
+                    FillRect(hdcTemp, &rcSrcTemp, GetCheckerboardBrush());
+
+                    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+                    GdiAlphaBlend(hdcTemp, 0, 0, srcW, srcH, hdcSrc, 0, 0, srcW, srcH, bf);
+
+                    POINT pts[3];
+                    int left = m_offsetX;
+                    int top = m_offsetY;
+                    int right = m_offsetX + dstW;
+                    int bottom = m_offsetY + dstH;
+
+                    if (m_flipH) std::swap(left, right);
+                    if (m_flipV) std::swap(top, bottom);
+
+                    switch (m_rotationAngle) {
+                    case 0:
+                        pts[0] = { left, top };
+                        pts[1] = { right, top };
+                        pts[2] = { left, bottom };
+                        break;
+                    case 90:
+                        pts[0] = { right, top };
+                        pts[1] = { right, bottom };
+                        pts[2] = { left, top };
+                        break;
+                    case 180:
+                        pts[0] = { right, bottom };
+                        pts[1] = { left, bottom };
+                        pts[2] = { right, top };
+                        break;
+                    case 270:
+                        pts[0] = { left, bottom };
+                        pts[1] = { left, top };
+                        pts[2] = { right, bottom };
+                        break;
+                    }
+
+                    PlgBlt(hdcMem, pts, hdcTemp, 0, 0, srcW, srcH, nullptr, 0, 0);
+
+                    SelectObject(hdcTemp, oldTempBm);
+                    DeleteObject(hbmTemp);
+                    DeleteDC(hdcTemp);
                 }
+            } else {
+                // 알파 없는 일반 이미지 고속 렌더링
+                if (m_rotationAngle == 0 && !m_flipH && !m_flipV) {
+                    StretchBlt(hdcMem, m_offsetX, m_offsetY, dstW, dstH,
+                        hdcSrc, 0, 0, srcW, srcH, SRCCOPY);
+                } else {
+                    POINT pts[3]; // TopLeft, TopRight, BottomLeft
+                    int left = m_offsetX;
+                    int top = m_offsetY;
+                    int right = m_offsetX + dstW;
+                    int bottom = m_offsetY + dstH;
 
-                PlgBlt(hdcMem, pts, hdcSrc, 0, 0, srcW, srcH, nullptr, 0, 0);
+                    if (m_flipH) std::swap(left, right);
+                    if (m_flipV) std::swap(top, bottom);
+
+                    switch (m_rotationAngle) {
+                    case 0:
+                        pts[0] = { left, top };
+                        pts[1] = { right, top };
+                        pts[2] = { left, bottom };
+                        break;
+                    case 90:
+                        pts[0] = { right, top };
+                        pts[1] = { right, bottom };
+                        pts[2] = { left, top };
+                        break;
+                    case 180:
+                        pts[0] = { right, bottom };
+                        pts[1] = { left, bottom };
+                        pts[2] = { right, top };
+                        break;
+                    case 270:
+                        pts[0] = { left, bottom };
+                        pts[1] = { left, top };
+                        pts[2] = { right, bottom };
+                        break;
+                    }
+
+                    PlgBlt(hdcMem, pts, hdcSrc, 0, 0, srcW, srcH, nullptr, 0, 0);
+                }
             }
 
             SelectObject(hdcSrc, oldSrcBm);
