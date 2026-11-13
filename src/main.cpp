@@ -37,6 +37,11 @@ int WINAPI wWinMain(
                 LocalFree(argv);
                 CoUninitialize();
                 return 0;
+            } else if (_wcsicmp(arg.c_str(), L"--restart-shell") == 0) {
+                FileAssociation::RestartExplorer();
+                LocalFree(argv);
+                CoUninitialize();
+                return 0;
             } else if (_wcsicmp(arg.c_str(), L"--unregister") == 0) {
                 FileAssociation::UnregisterAll();
                 LocalFree(argv);

@@ -36,4 +36,7 @@ public:
 
     // 앱 기능 및 ProgID 등록
     static bool RegisterCapabilities();
+
+    // 열려 있는 탐색기 프로세스를 부드럽게 재시동하여 셸 확장 즉각 반영
+    static void RestartExplorer();
 };

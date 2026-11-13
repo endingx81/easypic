@@ -73,3 +73,4 @@
 #define IDC_LBL_DEFVIEW                 415
 #define IDC_LBL_BG                      416
 #define IDC_CHK_SHOW_OVERLAY            417
+#define IDC_BTN_REFRESH_SHELL           418

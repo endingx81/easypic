@@ -346,3 +346,19 @@ void FileAssociation::OpenWindowsDefaultAppsSettings() {
         ShellExecuteW(nullptr, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
     }
 }
+
+void FileAssociation::RestartExplorer() {
+    HWND hTray = FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (hTray) {
+        DWORD trayPid = 0;
+        GetWindowThreadProcessId(hTray, &trayPid);
+        PostMessageW(hTray, WM_USER + 436, 0, 0); // Graceful explorer exit
+        HANDLE hProc = OpenProcess(SYNCHRONIZE, FALSE, trayPid);
+        if (hProc) {
+            WaitForSingleObject(hProc, 1200);
+            CloseHandle(hProc);
+        }
+    }
+    ShellExecuteW(nullptr, L"open", L"explorer.exe", nullptr, nullptr, SW_SHOWNORMAL);
+    NotifyShellRefresh();
+}

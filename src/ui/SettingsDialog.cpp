@@ -51,6 +51,10 @@ INT_PTR CALLBACK SettingsDialog::DialogProc(HWND hDlg, UINT uMsg, WPARAM wParam,
         } else if (id == IDC_BTN_WIN11_SETTINGS) {
             FileAssociation::OpenWindowsDefaultAppsSettings();
             return TRUE;
+        } else if (id == IDC_BTN_REFRESH_SHELL) {
+            FileAssociation::RestartExplorer();
+            MessageBoxW(hDlg, L"탐색기가 성공적으로 새로고침되었습니다.\n이제 이미지 파일 우클릭 시 대형 사진 미리보기 카드가 즉시 나타납니다.", L"탐색기 새로고침 완료 - EasyPic", MB_OK | MB_ICONINFORMATION);
+            return TRUE;
         }
         break;
     }
