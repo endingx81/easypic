@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 #include "ExifDialog.h"
 #include "SettingsDialog.h"
+#include "ImageBatchDialog.h"
 #include <commdlg.h>
 
 MainWindow& MainWindow::Instance() {
@@ -54,9 +55,15 @@ bool MainWindow::Create(HINSTANCE hInstance, int nCmdShow) {
 
     if (!m_hWnd) return false;
 
-    // Windows 10/11 다크모드 타이틀바 적용
-    BOOL darkMode = TRUE;
+    // Windows 10/11 밝은 색상 타이틀바 적용
+    BOOL darkMode = FALSE;
     DwmSetWindowAttribute(m_hWnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &darkMode, sizeof(darkMode));
+
+    // Windows 11 세련된 라이트 캡션바 및 다크 텍스트 적용
+    COLORREF captionColor = RGB(242, 243, 245);
+    COLORREF textColor = RGB(25, 25, 25);
+    DwmSetWindowAttribute(m_hWnd, 35 /* DWMWA_CAPTION_COLOR */, &captionColor, sizeof(captionColor));
+    DwmSetWindowAttribute(m_hWnd, 36 /* DWMWA_TEXT_COLOR */, &textColor, sizeof(textColor));
 
     ShowWindow(m_hWnd, nCmdShow);
     UpdateWindow(m_hWnd);
@@ -553,6 +560,11 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
         case IDM_FLIP_V:
             FlipV();
             break;
+        case IDM_IMAGE_EDIT: {
+            std::wstring cur = m_fileList.GetCurrentPath();
+            ImageBatchDialog::Show(hWnd, cur, m_fileList.GetAllPaths());
+            break;
+        }
         case IDM_EXIF_VIEW: {
             std::wstring cur = m_fileList.GetCurrentPath();
             if (!cur.empty()) {
@@ -670,6 +682,11 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
             if (!cur.empty()) {
                 ExifDialog::Show(hWnd, cur);
             }
+            break;
+        }
+        case 'E': {
+            std::wstring cur = m_fileList.GetCurrentPath();
+            ImageBatchDialog::Show(hWnd, cur, m_fileList.GetAllPaths());
             break;
         }
         case 'O':

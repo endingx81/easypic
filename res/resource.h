@@ -35,6 +35,7 @@
 
 #define IDM_SETTINGS                    250
 #define IDM_EXIT                        251
+#define IDM_IMAGE_EDIT                  260
 
 // Exif Dialog Controls
 #define IDD_EXIF_DIALOG                 300
@@ -74,3 +75,47 @@
 #define IDC_LBL_BG                      416
 #define IDC_CHK_SHOW_OVERLAY            417
 #define IDC_BTN_REFRESH_SHELL           418
+
+// Batch Editor Controls
+#define IDC_BATCH_LIST                  501
+#define IDC_BATCH_BTN_ADDFILE           502
+#define IDC_BATCH_BTN_ADDFOLDER         503
+#define IDC_BATCH_BTN_DELFILE           504
+#define IDC_BATCH_BTN_CLEAR             505
+#define IDC_BATCH_PREVIEW               506
+
+#define IDC_BATCH_CHK_RESIZE            510
+#define IDC_BATCH_RAD_RESIZE_PCT        511
+#define IDC_BATCH_RAD_RESIZE_EXACT      512
+#define IDC_BATCH_RAD_RESIZE_LONG       513
+#define IDC_BATCH_EDT_PCT               514
+#define IDC_BATCH_EDT_WIDTH             515
+#define IDC_BATCH_EDT_HEIGHT            516
+#define IDC_BATCH_CHK_ASPECT            517
+#define IDC_BATCH_EDT_LONG              518
+
+#define IDC_BATCH_CMB_ROTATE            520
+#define IDC_BATCH_CHK_FLIPH             521
+#define IDC_BATCH_CHK_FLIPV             522
+
+#define IDC_BATCH_CMB_FORMAT            530
+#define IDC_BATCH_EDT_QUALITY           531
+
+#define IDC_BATCH_RAD_DEST_SAME         540
+#define IDC_BATCH_RAD_DEST_CUSTOM       541
+#define IDC_BATCH_EDT_DEST_PATH         542
+#define IDC_BATCH_BTN_DEST_BROWSE       543
+
+#define IDC_BATCH_RAD_NAME_ORIG         550
+#define IDC_BATCH_RAD_NAME_PREFIX       551
+#define IDC_BATCH_RAD_NAME_SUFFIX       552
+#define IDC_BATCH_RAD_NAME_SEQ          553
+#define IDC_BATCH_EDT_PREFIX            554
+#define IDC_BATCH_EDT_SUFFIX            555
+#define IDC_BATCH_EDT_SEQ_BASE          556
+
+#define IDC_BATCH_PROGRESS              560
+#define IDC_BATCH_LBL_STATUS            561
+#define IDC_BATCH_BTN_CONVERT_SEL       562
+#define IDC_BATCH_BTN_CONVERT_ALL       563
+#define IDC_BATCH_BTN_CLOSE             564

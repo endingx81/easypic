@@ -122,6 +122,7 @@
     <ClInclude Include="src\ui\ExifDialog.h" />
     <ClInclude Include="src\ui\SettingsDialog.h" />
     <ClInclude Include="src\ui\MenuHelper.h" />
+    <ClInclude Include="src\ui\ImageBatchDialog.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\core\ImageEngine.cpp" />
@@ -133,6 +134,7 @@
     <ClCompile Include="src\ui\ExifDialog.cpp" />
     <ClCompile Include="src\ui\SettingsDialog.cpp" />
     <ClCompile Include="src\ui\MenuHelper.cpp" />
+    <ClCompile Include="src\ui\ImageBatchDialog.cpp" />
     <ClCompile Include="src\main.cpp" />
   </ItemGroup>
   <ItemGroup>

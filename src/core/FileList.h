@@ -25,6 +25,16 @@ public:
     bool SetCurrentIndex(int index);
     bool SetCurrentPath(const std::wstring& path);
 
+    // 전체 디렉터리 내 파일 전체 경로 목록 반환
+    std::vector<std::wstring> GetAllPaths() const {
+        std::vector<std::wstring> fullPaths;
+        fullPaths.reserve(m_files.size());
+        for (const auto& f : m_files) {
+            fullPaths.push_back(m_directory + L"\\" + f);
+        }
+        return fullPaths;
+    }
+
     // 프리페치용 앞뒤 파일 경로 목록 반환
     std::vector<std::wstring> GetAdjacentPaths(int count = 2) const;
 

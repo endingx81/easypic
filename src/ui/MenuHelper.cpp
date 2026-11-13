@@ -20,7 +20,10 @@ HMENU MenuHelper::CreateImageContextMenu(int dpi) {
 
     AppendMenuW(hMenu, MF_POPUP, (UINT_PTR)hViewSub, L"크기 및 보기 모드 (&V)");
 
-    // 3. 회전 및 반전 서브메뉴
+    // 3. 이미지 수정 및 일괄 편집 (크기 변경, 회전, 포맷 변환 등)
+    AppendMenuW(hMenu, MF_STRING, IDM_IMAGE_EDIT, L"이미지 수정 및 일괄 변환 (&E)...\tCtrl+E");
+
+    // 4. 회전 및 반전 서브메뉴
     HMENU hRotateSub = CreatePopupMenu();
     AppendMenuW(hRotateSub, MF_STRING, IDM_ROTATE_CW, L"시계방향 90° 회전 (&R)\tCtrl+R");
     AppendMenuW(hRotateSub, MF_STRING, IDM_ROTATE_CCW, L"반시계방향 90° 회전 (&L)\tCtrl+L");

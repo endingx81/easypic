@@ -126,6 +126,9 @@ bool FileAssociation::RegisterShellContextMenu() {
         // 2. Shell Extensions Approved 등록 (Windows 셸 보안 정책 즉각 승인)
         SetRegValueString(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions\\Approved", clsidStr, L"EasyPic Shell Extension");
 
+        // 탐색기 우클릭 메뉴에서 불필요한 Windows 기본 이미지 회전("오른쪽으로 회전", "왼쪽으로 회전") 메뉴 차단/삭제
+        SetRegValueString(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions\\Blocked", L"{FFE2A43C-56B9-4bf5-9A79-CC6D4285608A}", L"Windows Photo Viewer Image Verbs (Rotate)");
+
         // 3. EasyPicShell.dll COM InProcServer 레지스트리 보강
         std::wstring clsidKey = std::wstring(L"Software\\Classes\\CLSID\\") + clsidStr;
         SetRegValueString(HKEY_CURRENT_USER, clsidKey, L"", L"EasyPic Shell Context Menu");
@@ -188,6 +191,12 @@ bool FileAssociation::UnregisterShellContextMenu() {
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions\\Approved", 0, KEY_SET_VALUE, &hAppKey) == ERROR_SUCCESS) {
         RegDeleteValueW(hAppKey, clsidStr);
         RegCloseKey(hAppKey);
+    }
+
+    HKEY hBlockedKey = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions\\Blocked", 0, KEY_SET_VALUE, &hBlockedKey) == ERROR_SUCCESS) {
+        RegDeleteValueW(hBlockedKey, L"{FFE2A43C-56B9-4bf5-9A79-CC6D4285608A}");
+        RegCloseKey(hBlockedKey);
     }
 
     std::wstring clsidKey = std::wstring(L"Software\\Classes\\CLSID\\") + clsidStr;
