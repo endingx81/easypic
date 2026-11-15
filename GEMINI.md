@@ -37,7 +37,7 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
 - **설치 프로그램(Setup.exe) 생성 시 외부 도구 탐색 낭비 금지 및 EasyInstall 표준 파이프라인 준수**:
   - **방지 원칙 (표준 배포 패키징 파이프라인)**:
     1. **단일 설치 파일 빌더 절대 경로**:  
-       `& "D:\coding\visualstudio\easyinstall\bin\Release\easyinstall.exe" -i "<입력_바이너리_또는_폴더>" -o "<출력경로>\EasyPicSetup.exe" -n "EasyPic" -v "<버전>" -p "purestory" -m "EasyPic.exe"`
+       `& "D:\coding\visualstudio\easyinstall\bin\Release\easyinstall.exe" -i "<입력_바이너리_또는_폴더>" -o "<출력경로>\EasyPicSetup.exe" -n "EasyPic" -v "<버전>" -p "ai-open.kr" -m "EasyPic.exe"`
     2. **무설치 포터블 압축 아카이브 생성**:  
        `powershell -Command "Compress-Archive -Path '<바이너리_경로>' -DestinationPath '<출력경로>\EasyPic_Portable.zip' -Force"`
     3. 설치 파일 생성 요구 시 타사 도구(`iscc`, `makensis` 등)를 일절 찾지 말고, 위 `easyinstall.exe` 절대 경로를 이용하여 즉시 1초 만에 원스톱으로 빌드할 것.
