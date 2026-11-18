@@ -86,7 +86,8 @@ private:
 
     void ReadOptionsFromUI();
     void UpdatePreview();
-    void RenderPreview(HDC hdc, const RECT& rc);
+    void RenderPreview(HDC hdc);
+    void RenderSinglePreview(HDC hdc, const RECT& rc, const wchar_t* title, HBITMAP hBmp, const std::wstring& subInfo);
 
     void StartConversion(bool selectedOnly);
     void ConversionWorker(bool selectedOnly, BatchOptions opts, std::vector<BatchItem> items);
@@ -143,13 +144,15 @@ private:
     HWND m_hBtnConvertAll = nullptr;
     HWND m_hBtnClose = nullptr;
 
-    RECT m_rcPreview = { 0, 0, 0, 0 };
+    RECT m_rcPreviewOrig = { 0, 0, 0, 0 };
+    RECT m_rcPreviewNew = { 0, 0, 0, 0 };
 
     std::vector<BatchItem> m_items;
     BatchOptions m_options;
 
     int m_selectedItemIndex = -1;
-    HBITMAP m_hPreviewBmp = nullptr;
+    HBITMAP m_hPreviewOrigBmp = nullptr;
+    HBITMAP m_hPreviewNewBmp = nullptr;
     UINT m_prevOrigW = 0, m_prevOrigH = 0;
     UINT m_prevNewW = 0, m_prevNewH = 0;
     bool m_prevHasAlpha = false;

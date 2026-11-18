@@ -76,9 +76,13 @@ ImageBatchDialog::~ImageBatchDialog() {
         m_isConverting = false;
         m_workerThread.join();
     }
-    if (m_hPreviewBmp) {
-        DeleteObject(m_hPreviewBmp);
-        m_hPreviewBmp = nullptr;
+    if (m_hPreviewOrigBmp) {
+        DeleteObject(m_hPreviewOrigBmp);
+        m_hPreviewOrigBmp = nullptr;
+    }
+    if (m_hPreviewNewBmp) {
+        DeleteObject(m_hPreviewNewBmp);
+        m_hPreviewNewBmp = nullptr;
     }
     if (m_hFont) DeleteObject(m_hFont);
     if (m_hFontBold) DeleteObject(m_hFontBold);
@@ -356,7 +360,11 @@ void ImageBatchDialog::UpdateLayout(int width, int height) {
     int bottomH = MulDiv(60, dpi, 96);
     int mainH = height - bottomH - pad * 2;
 
-    int leftW = (width - pad * 3) * 55 / 100;
+    int topH = (mainH * 48) / 100;
+    if (topH < MulDiv(340, dpi, 96)) topH = MulDiv(340, dpi, 96);
+    if (topH > mainH - MulDiv(220, dpi, 96)) topH = mainH - MulDiv(220, dpi, 96);
+
+    int leftW = (width - pad * 3) / 2;
     int rightW = (width - pad * 3) - leftW;
 
     int leftX = pad;
@@ -370,16 +378,12 @@ void ImageBatchDialog::UpdateLayout(int width, int height) {
     MoveWindow(m_hBtnDel, leftX + (btnW + pad) * 2, pad, btnW, btnH, TRUE);
     MoveWindow(m_hBtnClear, leftX + (btnW + pad) * 3, pad, btnW, btnH, TRUE);
 
-    // 2. 좌측 리스트뷰 & 미리보기
-    int listH = (mainH - btnH - pad * 2) * 50 / 100;
+    // 2. 좌측 상단 리스트뷰 (상단 영역 전체 채움)
     int listY = pad + btnH + pad;
+    int listH = topH - btnH - pad;
     MoveWindow(m_hListView, leftX, listY, leftW, listH, TRUE);
 
-    int prevY = listY + listH + pad;
-    int prevH = mainH - (listH + btnH + pad * 2);
-    m_rcPreview = { leftX, prevY, leftX + leftW, prevY + prevH };
-
-    // 3. 우측 옵션 패널 배치
+    // 3. 우측 상단 옵션 패널 배치
     int curY = pad;
     int groupPad = MulDiv(8, dpi, 96);
     int editH = MulDiv(22, dpi, 96);
@@ -437,7 +441,13 @@ void ImageBatchDialog::UpdateLayout(int width, int height) {
     MoveWindow(m_hRadNameSeq, rightX, curY, MulDiv(160, dpi, 96), editH, TRUE);
     MoveWindow(m_hEdtSeqBase, rightX + MulDiv(165, dpi, 96), curY, MulDiv(120, dpi, 96), editH, TRUE);
 
-    // 4. 하단 바
+    // 4. 하단 미리보기 영역 분할 (좌측하단: 원본 이미지, 우측하단: 변환 예정 이미지)
+    int btmPrevY = pad + topH + pad;
+    int btmPrevH = mainH - topH - pad;
+    m_rcPreviewOrig = { leftX, btmPrevY, leftX + leftW, btmPrevY + btmPrevH };
+    m_rcPreviewNew  = { rightX, btmPrevY, rightX + rightW, btmPrevY + btmPrevH };
+
+    // 5. 하단 바 (진행률 및 동작 버튼)
     int btmY = height - bottomH + pad / 2;
     int progressW = width - MulDiv(380, dpi, 96) - pad * 2;
     MoveWindow(m_hProgressBar, pad, btmY, progressW, MulDiv(18, dpi, 96), TRUE);
@@ -450,7 +460,8 @@ void ImageBatchDialog::UpdateLayout(int width, int height) {
     MoveWindow(m_hBtnConvertAll, rightBtnsX + MulDiv(145, dpi, 96), btnActionY, MulDiv(150, dpi, 96), btnActionH, TRUE);
     MoveWindow(m_hBtnClose, rightBtnsX + MulDiv(300, dpi, 96), btnActionY, MulDiv(70, dpi, 96), btnActionH, TRUE);
 
-    InvalidateRect(m_hWnd, &m_rcPreview, TRUE);
+    InvalidateRect(m_hWnd, &m_rcPreviewOrig, TRUE);
+    InvalidateRect(m_hWnd, &m_rcPreviewNew, TRUE);
 }
 
 void ImageBatchDialog::AddFilesToList(const std::vector<std::wstring>& files) {
@@ -565,11 +576,16 @@ void ImageBatchDialog::RemoveSelectedItems() {
 
     if (m_items.empty()) {
         m_selectedItemIndex = -1;
-        if (m_hPreviewBmp) {
-            DeleteObject(m_hPreviewBmp);
-            m_hPreviewBmp = nullptr;
+        if (m_hPreviewOrigBmp) {
+            DeleteObject(m_hPreviewOrigBmp);
+            m_hPreviewOrigBmp = nullptr;
         }
-        InvalidateRect(m_hWnd, &m_rcPreview, TRUE);
+        if (m_hPreviewNewBmp) {
+            DeleteObject(m_hPreviewNewBmp);
+            m_hPreviewNewBmp = nullptr;
+        }
+        InvalidateRect(m_hWnd, &m_rcPreviewOrig, TRUE);
+        InvalidateRect(m_hWnd, &m_rcPreviewNew, TRUE);
     } else {
         int nextSel = (std::min)(sel, (int)m_items.size() - 1);
         ListView_SetItemState(m_hListView, nextSel, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
@@ -582,11 +598,16 @@ void ImageBatchDialog::ClearList() {
     m_items.clear();
     ListView_DeleteAllItems(m_hListView);
     m_selectedItemIndex = -1;
-    if (m_hPreviewBmp) {
-        DeleteObject(m_hPreviewBmp);
-        m_hPreviewBmp = nullptr;
+    if (m_hPreviewOrigBmp) {
+        DeleteObject(m_hPreviewOrigBmp);
+        m_hPreviewOrigBmp = nullptr;
     }
-    InvalidateRect(m_hWnd, &m_rcPreview, TRUE);
+    if (m_hPreviewNewBmp) {
+        DeleteObject(m_hPreviewNewBmp);
+        m_hPreviewNewBmp = nullptr;
+    }
+    InvalidateRect(m_hWnd, &m_rcPreviewOrig, TRUE);
+    InvalidateRect(m_hWnd, &m_rcPreviewNew, TRUE);
     SetWindowTextW(m_hLblStatus, L"목록이 비워졌습니다.");
 }
 
@@ -658,13 +679,18 @@ void ImageBatchDialog::ReadOptionsFromUI() {
 }
 
 void ImageBatchDialog::UpdatePreview() {
-    if (m_hPreviewBmp) {
-        DeleteObject(m_hPreviewBmp);
-        m_hPreviewBmp = nullptr;
+    if (m_hPreviewOrigBmp) {
+        DeleteObject(m_hPreviewOrigBmp);
+        m_hPreviewOrigBmp = nullptr;
+    }
+    if (m_hPreviewNewBmp) {
+        DeleteObject(m_hPreviewNewBmp);
+        m_hPreviewNewBmp = nullptr;
     }
 
     if (m_selectedItemIndex < 0 || m_selectedItemIndex >= (int)m_items.size()) {
-        InvalidateRect(m_hWnd, &m_rcPreview, TRUE);
+        InvalidateRect(m_hWnd, &m_rcPreviewOrig, TRUE);
+        InvalidateRect(m_hWnd, &m_rcPreviewNew, TRUE);
         return;
     }
 
@@ -692,7 +718,8 @@ void ImageBatchDialog::UpdatePreview() {
 
     if (!hRaw || rawW == 0 || rawH == 0) {
         if (needDeleteRaw && hRaw) DeleteObject(hRaw);
-        InvalidateRect(m_hWnd, &m_rcPreview, TRUE);
+        InvalidateRect(m_hWnd, &m_rcPreviewOrig, TRUE);
+        InvalidateRect(m_hWnd, &m_rcPreviewNew, TRUE);
         return;
     }
 
@@ -764,34 +791,79 @@ void ImageBatchDialog::UpdatePreview() {
         m_prevNewH = dstH;
     }
 
-    // 2. 미리보기용 썸네일 비트맵 생성 (DIBSection)
-    int maxPrevW = (m_rcPreview.right - m_rcPreview.left) - 20;
-    int maxPrevH = (m_rcPreview.bottom - m_rcPreview.top) - 50;
-    if (maxPrevW < 100) maxPrevW = 100;
-    if (maxPrevH < 100) maxPrevH = 100;
-
-    float pScale = (std::min)((float)maxPrevW / m_prevNewW, (float)maxPrevH / m_prevNewH);
-    int pW = (std::max)(1, (int)(m_prevNewW * pScale));
-    int pH = (std::max)(1, (int)(m_prevNewH * pScale));
-
-    BITMAPINFO bmi = {};
-    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = pW;
-    bmi.bmiHeader.biHeight = -pH;
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-    bmi.bmiHeader.biCompression = BI_RGB;
-
-    void* pBits = nullptr;
     HDC hdcScreen = GetDC(nullptr);
-    m_hPreviewBmp = CreateDIBSection(hdcScreen, &bmi, DIB_RGB_COLORS, &pBits, nullptr, 0);
 
-    if (m_hPreviewBmp) {
+    // 2. [원본 이미지 미리보기 비트맵 생성] (m_rcPreviewOrig 크기에 맞게 꽉 채움)
+    int maxOrigW = (m_rcPreviewOrig.right - m_rcPreviewOrig.left) - 20;
+    int maxOrigH = (m_rcPreviewOrig.bottom - m_rcPreviewOrig.top) - 50;
+    if (maxOrigW < 50) maxOrigW = 50;
+    if (maxOrigH < 50) maxOrigH = 50;
+
+    float oScale = (std::min)((float)maxOrigW / rawW, (float)maxOrigH / rawH);
+    int oW = (std::max)(1, (int)(rawW * oScale));
+    int oH = (std::max)(1, (int)(rawH * oScale));
+
+    BITMAPINFO bmiOrig = {};
+    bmiOrig.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmiOrig.bmiHeader.biWidth = oW;
+    bmiOrig.bmiHeader.biHeight = -oH;
+    bmiOrig.bmiHeader.biPlanes = 1;
+    bmiOrig.bmiHeader.biBitCount = 32;
+    bmiOrig.bmiHeader.biCompression = BI_RGB;
+
+    void* pBitsOrig = nullptr;
+    m_hPreviewOrigBmp = CreateDIBSection(hdcScreen, &bmiOrig, DIB_RGB_COLORS, &pBitsOrig, nullptr, 0);
+    if (m_hPreviewOrigBmp) {
         HDC hdcMem = CreateCompatibleDC(hdcScreen);
-        HGDIOBJ oldMemBm = SelectObject(hdcMem, m_hPreviewBmp);
+        HGDIOBJ oldMemBm = SelectObject(hdcMem, m_hPreviewOrigBmp);
 
-        // 체커보드 배경 먼저 채우기
-        RECT rcDst = { 0, 0, pW, pH };
+        RECT rcDst = { 0, 0, oW, oH };
+        FillRect(hdcMem, &rcDst, GetBatchCheckerBrush());
+
+        HDC hdcSrc = CreateCompatibleDC(hdcScreen);
+        HGDIOBJ oldSrcBm = SelectObject(hdcSrc, hRaw);
+
+        SetStretchBltMode(hdcMem, HALFTONE);
+        SetBrushOrgEx(hdcMem, 0, 0, nullptr);
+
+        if (hasAlpha) {
+            BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+            GdiAlphaBlend(hdcMem, 0, 0, oW, oH, hdcSrc, 0, 0, rawW, rawH, bf);
+        } else {
+            StretchBlt(hdcMem, 0, 0, oW, oH, hdcSrc, 0, 0, rawW, rawH, SRCCOPY);
+        }
+
+        SelectObject(hdcSrc, oldSrcBm);
+        DeleteDC(hdcSrc);
+        SelectObject(hdcMem, oldMemBm);
+        DeleteDC(hdcMem);
+    }
+
+    // 3. [변환 예정 이미지 미리보기 비트맵 생성] (m_rcPreviewNew 크기에 맞게 꽉 채움)
+    int maxNewW = (m_rcPreviewNew.right - m_rcPreviewNew.left) - 20;
+    int maxNewH = (m_rcPreviewNew.bottom - m_rcPreviewNew.top) - 50;
+    if (maxNewW < 50) maxNewW = 50;
+    if (maxNewH < 50) maxNewH = 50;
+
+    float nScale = (std::min)((float)maxNewW / m_prevNewW, (float)maxNewH / m_prevNewH);
+    int nW = (std::max)(1, (int)(m_prevNewW * nScale));
+    int nH = (std::max)(1, (int)(m_prevNewH * nScale));
+
+    BITMAPINFO bmiNew = {};
+    bmiNew.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmiNew.bmiHeader.biWidth = nW;
+    bmiNew.bmiHeader.biHeight = -nH;
+    bmiNew.bmiHeader.biPlanes = 1;
+    bmiNew.bmiHeader.biBitCount = 32;
+    bmiNew.bmiHeader.biCompression = BI_RGB;
+
+    void* pBitsNew = nullptr;
+    m_hPreviewNewBmp = CreateDIBSection(hdcScreen, &bmiNew, DIB_RGB_COLORS, &pBitsNew, nullptr, 0);
+    if (m_hPreviewNewBmp) {
+        HDC hdcMem = CreateCompatibleDC(hdcScreen);
+        HGDIOBJ oldMemBm = SelectObject(hdcMem, m_hPreviewNewBmp);
+
+        RECT rcDst = { 0, 0, nW, nH };
         FillRect(hdcMem, &rcDst, GetBatchCheckerBrush());
 
         HDC hdcSrc = CreateCompatibleDC(hdcScreen);
@@ -803,14 +875,13 @@ void ImageBatchDialog::UpdatePreview() {
         if (m_options.rotation == 0 && !m_options.flipH && !m_options.flipV) {
             if (hasAlpha) {
                 BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-                GdiAlphaBlend(hdcMem, 0, 0, pW, pH, hdcSrc, 0, 0, rawW, rawH, bf);
+                GdiAlphaBlend(hdcMem, 0, 0, nW, nH, hdcSrc, 0, 0, rawW, rawH, bf);
             } else {
-                StretchBlt(hdcMem, 0, 0, pW, pH, hdcSrc, 0, 0, rawW, rawH, SRCCOPY);
+                StretchBlt(hdcMem, 0, 0, nW, nH, hdcSrc, 0, 0, rawW, rawH, SRCCOPY);
             }
         } else {
-            // 회전 및 반전 렌더링
             POINT pts[3];
-            int left = 0, top = 0, right = pW, bottom = pH;
+            int left = 0, top = 0, right = nW, bottom = nH;
             if (m_options.flipH) std::swap(left, right);
             if (m_options.flipV) std::swap(top, bottom);
 
@@ -825,7 +896,6 @@ void ImageBatchDialog::UpdatePreview() {
 
         SelectObject(hdcSrc, oldSrcBm);
         DeleteDC(hdcSrc);
-
         SelectObject(hdcMem, oldMemBm);
         DeleteDC(hdcMem);
     }
@@ -835,10 +905,40 @@ void ImageBatchDialog::UpdatePreview() {
         DeleteObject(hRaw);
     }
 
-    InvalidateRect(m_hWnd, &m_rcPreview, TRUE);
+    InvalidateRect(m_hWnd, &m_rcPreviewOrig, TRUE);
+    InvalidateRect(m_hWnd, &m_rcPreviewNew, TRUE);
 }
 
-void ImageBatchDialog::RenderPreview(HDC hdc, const RECT& rc) {
+void ImageBatchDialog::RenderPreview(HDC hdc) {
+    if (m_selectedItemIndex < 0 || m_selectedItemIndex >= (int)m_items.size()) {
+        RenderSinglePreview(hdc, m_rcPreviewOrig, L"원본 이미지", nullptr, L"");
+        RenderSinglePreview(hdc, m_rcPreviewNew, L"변환 예정 미리보기", nullptr, L"");
+        return;
+    }
+
+    const auto& it = m_items[m_selectedItemIndex];
+    wchar_t origSub[128];
+    swprintf_s(origSub, L"%u x %u (%s)", m_prevOrigW, m_prevOrigH, FormatFileSize(it.fileSize).c_str());
+
+    std::wstring extStr = L"";
+    switch (m_options.format) {
+    case BatchFormat::Original: extStr = L"원본 포맷 유지"; break;
+    case BatchFormat::JPG: extStr = L"JPG (품질: " + std::to_wstring(m_options.jpegQuality) + L"%)"; break;
+    case BatchFormat::PNG: extStr = L"PNG"; break;
+    case BatchFormat::WEBP: extStr = L"WEBP"; break;
+    case BatchFormat::BMP: extStr = L"BMP"; break;
+    }
+
+    wchar_t newSub[128];
+    swprintf_s(newSub, L"%u x %u (%s)", m_prevNewW, m_prevNewH, extStr.c_str());
+
+    RenderSinglePreview(hdc, m_rcPreviewOrig, L"[원본 이미지]", m_hPreviewOrigBmp, origSub);
+    RenderSinglePreview(hdc, m_rcPreviewNew, L"[변환 예정 미리보기]", m_hPreviewNewBmp, newSub);
+}
+
+void ImageBatchDialog::RenderSinglePreview(HDC hdc, const RECT& rc, const wchar_t* title, HBITMAP hBmp, const std::wstring& subInfo) {
+    if (rc.right <= rc.left || rc.bottom <= rc.top) return;
+
     HBRUSH hbrBg = (HBRUSH)(COLOR_BTNFACE + 1);
     FillRect(hdc, &rc, hbrBg);
 
@@ -846,51 +946,58 @@ void ImageBatchDialog::RenderPreview(HDC hdc, const RECT& rc) {
     InflateRect(&rcBox, -2, -2);
     FrameRect(hdc, &rcBox, (HBRUSH)GetStockObject(GRAY_BRUSH));
 
-    if (m_selectedItemIndex < 0 || m_selectedItemIndex >= (int)m_items.size()) {
+    // 헤더 타이틀 영역
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, RGB(25, 25, 25));
+    SelectObject(hdc, m_hFontBold);
+
+    RECT rcTitle = rc;
+    rcTitle.left += 10;
+    rcTitle.top += 8;
+    rcTitle.bottom = rcTitle.top + 22;
+    DrawTextW(hdc, title, -1, &rcTitle, DT_LEFT | DT_SINGLELINE);
+
+    // 우측 서브 인포 텍스트
+    if (!subInfo.empty()) {
+        SelectObject(hdc, m_hFont);
+        SetTextColor(hdc, RGB(80, 80, 80));
+        RECT rcSub = rc;
+        rcSub.right -= 12;
+        rcSub.top += 8;
+        rcSub.bottom = rcSub.top + 22;
+        DrawTextW(hdc, subInfo.c_str(), -1, &rcSub, DT_RIGHT | DT_SINGLELINE);
+    }
+
+    if (!hBmp) {
         SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, RGB(120, 120, 120));
+        SetTextColor(hdc, RGB(140, 140, 140));
         SelectObject(hdc, m_hFont);
         RECT rcText = rc;
-        DrawTextW(hdc, L"목록에서 이미지를 선택하면\n변환 옵션이 적용된 실시간 미리보기가 표시됩니다.", -1, &rcText, DT_CENTER | DT_VCENTER);
+        rcText.top += 30;
+        DrawTextW(hdc, L"이미지가 선택되지 않았습니다.", -1, &rcText, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         return;
     }
 
-    wchar_t szInfo[256];
-    const auto& it = m_items[m_selectedItemIndex];
-    swprintf_s(szInfo, L"원본: %s (%u x %u, %s)  ➡️  변환 예정: %u x %u",
-        it.fileName.c_str(), m_prevOrigW, m_prevOrigH, FormatFileSize(it.fileSize).c_str(), m_prevNewW, m_prevNewH);
+    BITMAP bm;
+    GetObjectW(hBmp, sizeof(bm), &bm);
+    int bmpW = bm.bmWidth;
+    int bmpH = bm.bmHeight;
 
-    SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, RGB(30, 30, 30));
-    SelectObject(hdc, m_hFontBold);
-    RECT rcTitle = rc;
-    rcTitle.left += 8;
-    rcTitle.top += 6;
-    rcTitle.bottom = rcTitle.top + 20;
-    DrawTextW(hdc, szInfo, -1, &rcTitle, DT_LEFT | DT_SINGLELINE);
+    int canvasW = (rc.right - rc.left) - 16;
+    int canvasH = (rc.bottom - rc.top) - 40;
+    int dstX = rc.left + 8 + (canvasW - bmpW) / 2;
+    int dstY = rc.top + 32 + (canvasH - bmpH) / 2;
 
-    if (m_hPreviewBmp) {
-        BITMAP bm;
-        GetObjectW(m_hPreviewBmp, sizeof(bm), &bm);
-        int bmpW = bm.bmWidth;
-        int bmpH = bm.bmHeight;
+    HDC hdcMem = CreateCompatibleDC(hdc);
+    HGDIOBJ oldBm = SelectObject(hdcMem, hBmp);
 
-        int canvasW = (rc.right - rc.left) - 16;
-        int canvasH = (rc.bottom - rc.top) - 36;
-        int dstX = rc.left + 8 + (canvasW - bmpW) / 2;
-        int dstY = rc.top + 28 + (canvasH - bmpH) / 2;
+    BitBlt(hdc, dstX, dstY, bmpW, bmpH, hdcMem, 0, 0, SRCCOPY);
 
-        HDC hdcMem = CreateCompatibleDC(hdc);
-        HGDIOBJ oldBm = SelectObject(hdcMem, m_hPreviewBmp);
+    RECT rcBorder = { dstX - 1, dstY - 1, dstX + bmpW + 1, dstY + bmpH + 1 };
+    FrameRect(hdc, &rcBorder, (HBRUSH)GetStockObject(BLACK_BRUSH));
 
-        BitBlt(hdc, dstX, dstY, bmpW, bmpH, hdcMem, 0, 0, SRCCOPY);
-
-        RECT rcBorder = { dstX - 1, dstY - 1, dstX + bmpW + 1, dstY + bmpH + 1 };
-        FrameRect(hdc, &rcBorder, (HBRUSH)GetStockObject(BLACK_BRUSH));
-
-        SelectObject(hdcMem, oldBm);
-        DeleteDC(hdcMem);
-    }
+    SelectObject(hdcMem, oldBm);
+    DeleteDC(hdcMem);
 }
 
 bool ImageBatchDialog::ProcessSingleItem(const BatchItem& item, const BatchOptions& opts, int seqIndex, std::wstring& outMsg) {
@@ -1233,13 +1340,14 @@ LRESULT ImageBatchDialog::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
         int w = LOWORD(lParam);
         int h = HIWORD(lParam);
         UpdateLayout(w, h);
+        UpdatePreview();
         return 0;
     }
 
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC hdc = BeginPaint(hWnd, &ps);
-        RenderPreview(hdc, m_rcPreview);
+        RenderPreview(hdc);
         EndPaint(hWnd, &ps);
         return 0;
     }
