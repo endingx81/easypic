@@ -392,14 +392,54 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
     case WM_LBUTTONDOWN: {
         int curX = GET_X_LPARAM(lParam);
         int curY = GET_Y_LPARAM(lParam);
+        POINT pt = { curX, curY };
 
+        // 1. 상단 툴바 버튼 클릭 검사
+        if (m_showTopToolbar) {
+            if (PtInRect(&m_rcBtnFit, pt)) {
+                SetViewMode(ViewMode::FitWindow);
+                return 0;
+            } else if (PtInRect(&m_rcBtn100, pt)) {
+                SetViewMode(ViewMode::ActualSize);
+                return 0;
+            } else if (PtInRect(&m_rcBtnFitW, pt)) {
+                SetViewMode(ViewMode::FitWidth);
+                return 0;
+            } else if (PtInRect(&m_rcBtnFitH, pt)) {
+                SetViewMode(ViewMode::FitHeight);
+                return 0;
+            } else if (PtInRect(&m_rcBtnFull, pt)) {
+                ToggleFullscreen();
+                return 0;
+            } else if (PtInRect(&m_rcBtnExif, pt)) {
+                m_showDetailedExif = !m_showDetailedExif;
+                InvalidateRect(hWnd, nullptr, FALSE);
+                return 0;
+            }
+        }
+
+        // 2. 하단 네비게이션 및 트랙바 클릭 검사
         if (m_showBottomNav) {
-            POINT pt = { curX, curY };
             if (PtInRect(&m_rcPrevBtn, pt)) {
                 NavigatePrev();
                 return 0;
             } else if (PtInRect(&m_rcNextBtn, pt)) {
                 NavigateNext();
+                return 0;
+            } else if (PtInRect(&m_rcTrackbar, pt) || PtInRect(&m_rcTrackThumb, pt)) {
+                m_isDraggingTrackbar = true;
+                SetCapture(hWnd);
+
+                int trackW = m_rcTrackbar.right - m_rcTrackbar.left;
+                if (trackW > 0 && m_fileList.GetCount() > 1) {
+                    float ratio = (float)(curX - m_rcTrackbar.left) / (float)trackW;
+                    ratio = std::clamp(ratio, 0.0f, 1.0f);
+                    int newIdx = (int)round(ratio * (m_fileList.GetCount() - 1));
+                    if (newIdx != m_fileList.GetCurrentIndex()) {
+                        m_fileList.SetCurrentIndex(newIdx);
+                        LoadCurrentFile();
+                    }
+                }
                 return 0;
             }
         }
@@ -420,6 +460,22 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
             m_mouseTracking = true;
         }
 
+        // 1. 하단 트랙바 드래그 중인 경우
+        if (m_isDraggingTrackbar) {
+            int trackW = m_rcTrackbar.right - m_rcTrackbar.left;
+            if (trackW > 0 && m_fileList.GetCount() > 1) {
+                float ratio = (float)(curX - m_rcTrackbar.left) / (float)trackW;
+                ratio = std::clamp(ratio, 0.0f, 1.0f);
+                int newIdx = (int)round(ratio * (m_fileList.GetCount() - 1));
+                if (newIdx != m_fileList.GetCurrentIndex()) {
+                    m_fileList.SetCurrentIndex(newIdx);
+                    LoadCurrentFile();
+                }
+            }
+            return 0;
+        }
+
+        // 2. 이미지 패닝 드래그 중인 경우
         if (m_isDragging) {
             int dx = curX - m_lastMousePos.x;
             int dy = curY - m_lastMousePos.y;
@@ -428,34 +484,65 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
             m_lastMousePos.x = curX;
             m_lastMousePos.y = curY;
             InvalidateRect(hWnd, nullptr, FALSE);
+            return 0;
+        }
+
+        // 3. 상단 툴바 및 하단 바 호버 검사
+        RECT rc;
+        GetClientRect(hWnd, &rc);
+        int clientH = rc.bottom - rc.top;
+        UINT dpi = GetDpiForWindow(hWnd);
+
+        bool oldTop = m_showTopToolbar;
+        int oldHoverTop = m_hoverTopBtn;
+        bool oldBottom = m_showBottomNav;
+        bool oldPrev = m_hoverPrevBtn;
+        bool oldNext = m_hoverNextBtn;
+        bool oldTrack = m_hoverTrackbar;
+
+        int topLimit = MulDiv(60, dpi, 96);
+        m_showTopToolbar = (curY <= topLimit);
+
+        if (m_showTopToolbar) {
+            POINT pt = { curX, curY };
+            if (PtInRect(&m_rcBtnFit, pt)) m_hoverTopBtn = 1;
+            else if (PtInRect(&m_rcBtn100, pt)) m_hoverTopBtn = 2;
+            else if (PtInRect(&m_rcBtnFitW, pt)) m_hoverTopBtn = 3;
+            else if (PtInRect(&m_rcBtnFitH, pt)) m_hoverTopBtn = 4;
+            else if (PtInRect(&m_rcBtnFull, pt)) m_hoverTopBtn = 5;
+            else if (PtInRect(&m_rcBtnExif, pt)) m_hoverTopBtn = 6;
+            else m_hoverTopBtn = 0;
         } else {
-            // 하단 네비게이션 컨트롤 호버 검사 (화면 하단 75px 이내)
-            RECT rc;
-            GetClientRect(hWnd, &rc);
-            int clientH = rc.bottom - rc.top;
+            m_hoverTopBtn = 0;
+        }
 
-            bool oldBottom = m_showBottomNav;
-            bool oldPrev = m_hoverPrevBtn;
-            bool oldNext = m_hoverNextBtn;
+        int bottomLimit = clientH - MulDiv(75, dpi, 96);
+        m_showBottomNav = (curY >= bottomLimit && curY <= clientH);
 
-            m_showBottomNav = (curY >= clientH - 75 && curY <= clientH);
+        if (m_showBottomNav) {
+            POINT pt = { curX, curY };
+            m_hoverPrevBtn = (PtInRect(&m_rcPrevBtn, pt) != FALSE);
+            m_hoverNextBtn = (PtInRect(&m_rcNextBtn, pt) != FALSE);
+            m_hoverTrackbar = (PtInRect(&m_rcTrackbar, pt) != FALSE || PtInRect(&m_rcTrackThumb, pt) != FALSE);
+        } else {
+            m_hoverPrevBtn = false;
+            m_hoverNextBtn = false;
+            m_hoverTrackbar = false;
+        }
 
-            if (m_showBottomNav) {
-                POINT pt = { curX, curY };
-                m_hoverPrevBtn = (PtInRect(&m_rcPrevBtn, pt) != FALSE);
-                m_hoverNextBtn = (PtInRect(&m_rcNextBtn, pt) != FALSE);
-            } else {
-                m_hoverPrevBtn = false;
-                m_hoverNextBtn = false;
-            }
-
-            if (oldBottom != m_showBottomNav || oldPrev != m_hoverPrevBtn || oldNext != m_hoverNextBtn) {
-                InvalidateRect(hWnd, nullptr, FALSE);
-            }
+        if (oldTop != m_showTopToolbar || oldHoverTop != m_hoverTopBtn ||
+            oldBottom != m_showBottomNav || oldPrev != m_hoverPrevBtn || 
+            oldNext != m_hoverNextBtn || oldTrack != m_hoverTrackbar) {
+            InvalidateRect(hWnd, nullptr, FALSE);
         }
         return 0;
     }
     case WM_LBUTTONUP: {
+        if (m_isDraggingTrackbar) {
+            ReleaseCapture();
+            m_isDraggingTrackbar = false;
+            InvalidateRect(hWnd, nullptr, FALSE);
+        }
         if (m_isDragging) {
             ReleaseCapture();
             m_isDragging = false;
@@ -464,10 +551,13 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
     }
     case WM_MOUSELEAVE: {
         m_mouseTracking = false;
-        if (m_showBottomNav || m_hoverPrevBtn || m_hoverNextBtn) {
+        if (m_showTopToolbar || m_hoverTopBtn != 0 || m_showBottomNav || m_hoverPrevBtn || m_hoverNextBtn || m_hoverTrackbar) {
+            m_showTopToolbar = false;
+            m_hoverTopBtn = 0;
             m_showBottomNav = false;
             m_hoverPrevBtn = false;
             m_hoverNextBtn = false;
+            m_hoverTrackbar = false;
             InvalidateRect(hWnd, nullptr, FALSE);
         }
         return 0;
@@ -968,8 +1058,13 @@ void MainWindow::OnPaint(HDC hdc) {
         DeleteObject(hFont);
     }
 
-    // 좌측 상단 정보 오버레이 렌더링
-    DrawTopLeftInfo(hdcMem, rc);
+    // 좌측 상단 정보 오버레이 렌더링 (상단 툴바가 떠있을 때는 오버레이와 겹치지 않게 숨김)
+    if (!m_showTopToolbar) {
+        DrawTopLeftInfo(hdcMem, rc);
+    }
+
+    // 상단 마우스 호버 컨트롤 툴바 렌더링 (정보 및 표시 방식 조정)
+    DrawTopToolbar(hdcMem, rc);
 
     // 하단 마우스 호버 네비게이션 바 렌더링
     DrawBottomNavBar(hdcMem, rc);
@@ -1079,6 +1174,132 @@ void MainWindow::DrawTopLeftInfo(HDC hdc, const RECT& rcClient) {
     DeleteObject(hFont);
 }
 
+void MainWindow::DrawTopToolbar(HDC hdc, const RECT& rcClient) {
+    if (!m_showTopToolbar || !m_currentImage) return;
+
+    UINT dpi = GetDpiForWindow(m_hWnd);
+    int clientW = rcClient.right - rcClient.left;
+
+    int barH = MulDiv(40, dpi, 96);
+    int barY = MulDiv(10, dpi, 96);
+    int padX = MulDiv(12, dpi, 96);
+    int barW = (std::min)(clientW - padX * 2, MulDiv(880, dpi, 96));
+    int barX = (clientW - barW) / 2;
+
+    RECT rcBar = { barX, barY, barX + barW, barY + barH };
+
+    // 반투명 다크 배경 바
+    HBRUSH hbrBar = CreateSolidBrush(RGB(24, 24, 24));
+    HPEN hPen = CreatePen(PS_SOLID, 1, RGB(70, 70, 70));
+    HGDIOBJ oldBr = SelectObject(hdc, hbrBar);
+    HGDIOBJ oldPen = SelectObject(hdc, hPen);
+    RoundRect(hdc, rcBar.left, rcBar.top, rcBar.right, rcBar.bottom, MulDiv(8, dpi, 96), MulDiv(8, dpi, 96));
+    SelectObject(hdc, oldPen);
+    SelectObject(hdc, oldBr);
+    DeleteObject(hPen);
+    DeleteObject(hbrBar);
+
+    // 1. 좌측 정보 영역
+    std::wstring path = m_fileList.GetCurrentPath();
+    LPCWSTR fName = PathFindFileNameW(path.c_str());
+    double sizeMb = (double)m_currentImage->fileSize / (1024.0 * 1024.0);
+    int zoomPercent = (int)(m_zoom * 100.0f + 0.5f);
+
+    wchar_t szInfo[256];
+    swprintf_s(szInfo, L"%s  |  %u x %u  |  %d%%  |  %.2f MB",
+        fName, m_currentImage->totalWidth, m_currentImage->totalHeight, zoomPercent, sizeMb);
+
+    SetBkMode(hdc, TRANSPARENT);
+    HFONT hFontInfo = CreateFontW(-MulDiv(12, dpi, 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"맑은 고딕");
+    HFONT hFontBold = CreateFontW(-MulDiv(12, dpi, 96), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"맑은 고딕");
+
+    HGDIOBJ oldFont = SelectObject(hdc, hFontInfo);
+
+    // [ℹ️ 정보] 버튼
+    int btnInfoW = MulDiv(60, dpi, 96);
+    int btnH = barH - MulDiv(10, dpi, 96);
+    int btnY = barY + MulDiv(5, dpi, 96);
+    int curX = barX + MulDiv(8, dpi, 96);
+
+    m_rcBtnExif = { curX, btnY, curX + btnInfoW, btnY + btnH };
+    bool hoverExif = (m_hoverTopBtn == 6);
+    COLORREF bgExif = m_showDetailedExif ? RGB(45, 125, 230) : (hoverExif ? RGB(55, 55, 55) : RGB(38, 38, 38));
+    COLORREF borderExif = m_showDetailedExif ? RGB(90, 160, 255) : (hoverExif ? RGB(90, 90, 90) : RGB(60, 60, 60));
+    HBRUSH hbrExif = CreateSolidBrush(bgExif);
+    HPEN hPenExif = CreatePen(PS_SOLID, 1, borderExif);
+    SelectObject(hdc, hbrExif);
+    SelectObject(hdc, hPenExif);
+    RoundRect(hdc, m_rcBtnExif.left, m_rcBtnExif.top, m_rcBtnExif.right, m_rcBtnExif.bottom, MulDiv(5, dpi, 96), MulDiv(5, dpi, 96));
+    SelectObject(hdc, oldPen);
+    SelectObject(hdc, oldBr);
+    DeleteObject(hPenExif);
+    DeleteObject(hbrExif);
+
+    SelectObject(hdc, hFontBold);
+    SetTextColor(hdc, RGB(255, 255, 255));
+    DrawTextW(hdc, L"ℹ️ 정보", -1, &m_rcBtnExif, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    curX += btnInfoW + MulDiv(8, dpi, 96);
+
+    // 우측 버튼군 너비 계산
+    int btnViewW = MulDiv(76, dpi, 96);
+    int totalRightBtnsW = (btnViewW + MulDiv(5, dpi, 96)) * 5;
+    int rightStartX = barX + barW - totalRightBtnsW - MulDiv(8, dpi, 96);
+
+    // 텍스트 정보 그리기 (curX부터 rightStartX 사이)
+    RECT rcText = { curX, barY, rightStartX - MulDiv(8, dpi, 96), barY + barH };
+    SelectObject(hdc, hFontInfo);
+    SetTextColor(hdc, RGB(225, 225, 225));
+    DrawTextW(hdc, szInfo, -1, &rcText, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+
+    // 2. 우측 표시 방식 버튼들
+    struct ViewBtnDef {
+        int id;
+        const wchar_t* text;
+        bool isActive;
+        RECT* pRc;
+    };
+
+    ViewBtnDef btns[5] = {
+        { 1, L"화면 맞춤", (m_viewMode == ViewMode::FitWindow), &m_rcBtnFit },
+        { 2, L"원본 100%", (m_viewMode == ViewMode::ActualSize), &m_rcBtn100 },
+        { 3, L"너비 맞춤", (m_viewMode == ViewMode::FitWidth), &m_rcBtnFitW },
+        { 4, L"높이 맞춤", (m_viewMode == ViewMode::FitHeight), &m_rcBtnFitH },
+        { 5, L"전체 화면", m_isFullscreen, &m_rcBtnFull }
+    };
+
+    int bx = rightStartX;
+    for (int i = 0; i < 5; ++i) {
+        *(btns[i].pRc) = { bx, btnY, bx + btnViewW, btnY + btnH };
+        bool isHover = (m_hoverTopBtn == btns[i].id);
+
+        COLORREF bgClr = btns[i].isActive ? RGB(45, 125, 230) : (isHover ? RGB(55, 55, 55) : RGB(38, 38, 38));
+        COLORREF borderClr = btns[i].isActive ? RGB(90, 160, 255) : (isHover ? RGB(90, 90, 90) : RGB(60, 60, 60));
+
+        HBRUSH hbrBtn = CreateSolidBrush(bgClr);
+        HPEN hPenB = CreatePen(PS_SOLID, 1, borderClr);
+        SelectObject(hdc, hbrBtn);
+        SelectObject(hdc, hPenB);
+        RoundRect(hdc, btns[i].pRc->left, btns[i].pRc->top, btns[i].pRc->right, btns[i].pRc->bottom, MulDiv(5, dpi, 96), MulDiv(5, dpi, 96));
+        SelectObject(hdc, oldPen);
+        SelectObject(hdc, oldBr);
+        DeleteObject(hPenB);
+        DeleteObject(hbrBtn);
+
+        SelectObject(hdc, btns[i].isActive ? hFontBold : hFontInfo);
+        SetTextColor(hdc, btns[i].isActive ? RGB(255, 255, 255) : (isHover ? RGB(255, 255, 255) : RGB(200, 200, 200)));
+        DrawTextW(hdc, btns[i].text, -1, btns[i].pRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+        bx += btnViewW + MulDiv(5, dpi, 96);
+    }
+
+    SelectObject(hdc, oldFont);
+    DeleteObject(hFontBold);
+    DeleteObject(hFontInfo);
+}
+
 void MainWindow::DrawBottomNavBar(HDC hdc, const RECT& rcClient) {
     if (!m_showBottomNav || m_fileList.GetCount() <= 1) return;
 
@@ -1086,7 +1307,8 @@ void MainWindow::DrawBottomNavBar(HDC hdc, const RECT& rcClient) {
     int clientW = rcClient.right - rcClient.left;
     int clientH = rcClient.bottom - rcClient.top;
 
-    int barW = MulDiv(280, dpi, 96);
+    int barW = MulDiv(480, dpi, 96);
+    if (barW > clientW - MulDiv(20, dpi, 96)) barW = clientW - MulDiv(20, dpi, 96);
     int barH = MulDiv(46, dpi, 96);
     int barX = (clientW - barW) / 2;
     int barY = clientH - barH - MulDiv(16, dpi, 96);
@@ -1104,16 +1326,12 @@ void MainWindow::DrawBottomNavBar(HDC hdc, const RECT& rcClient) {
     DeleteObject(hPen);
     DeleteObject(hbrBar);
 
-    int btnW = MulDiv(75, dpi, 96);
-    int btnH = barH - MulDiv(10, dpi, 96);
-    int btnY = barY + MulDiv(5, dpi, 96);
+    int btnW = MulDiv(68, dpi, 96);
+    int btnH = barH - MulDiv(12, dpi, 96);
+    int btnY = barY + MulDiv(6, dpi, 96);
 
-    // 이전 버튼 영역
-    m_rcPrevBtn = { barX + MulDiv(6, dpi, 96), btnY, barX + MulDiv(6, dpi, 96) + btnW, btnY + btnH };
-    // 다음 버튼 영역
-    m_rcNextBtn = { barX + barW - MulDiv(6, dpi, 96) - btnW, btnY, barX + barW - MulDiv(6, dpi, 96), btnY + btnH };
-
-    // 이전 버튼 그리기
+    // 1. [◀ 이전] 버튼
+    m_rcPrevBtn = { barX + MulDiv(8, dpi, 96), btnY, barX + MulDiv(8, dpi, 96) + btnW, btnY + btnH };
     COLORREF clrPrev = m_hoverPrevBtn ? RGB(45, 125, 230) : RGB(40, 40, 40);
     HBRUSH hbrPrev = CreateSolidBrush(clrPrev);
     HPEN hPenBtn = CreatePen(PS_SOLID, 1, m_hoverPrevBtn ? RGB(80, 160, 255) : RGB(60, 60, 60));
@@ -1125,7 +1343,11 @@ void MainWindow::DrawBottomNavBar(HDC hdc, const RECT& rcClient) {
     DeleteObject(hPenBtn);
     DeleteObject(hbrPrev);
 
-    // 다음 버튼 그리기
+    // 2. 우측 [인덱스 카운터] 및 [다음 ▶] 버튼 위치
+    int countW = MulDiv(76, dpi, 96);
+    int nextBtnX = barX + barW - MulDiv(8, dpi, 96) - countW - MulDiv(6, dpi, 96) - btnW;
+    m_rcNextBtn = { nextBtnX, btnY, nextBtnX + btnW, btnY + btnH };
+
     COLORREF clrNext = m_hoverNextBtn ? RGB(45, 125, 230) : RGB(40, 40, 40);
     HBRUSH hbrNext = CreateSolidBrush(clrNext);
     HPEN hPenNext = CreatePen(PS_SOLID, 1, m_hoverNextBtn ? RGB(80, 160, 255) : RGB(60, 60, 60));
@@ -1137,6 +1359,71 @@ void MainWindow::DrawBottomNavBar(HDC hdc, const RECT& rcClient) {
     DeleteObject(hPenNext);
     DeleteObject(hbrNext);
 
+    // 3. 중앙 [탐색 스크롤 트랙바]
+    int trackPadX = MulDiv(10, dpi, 96);
+    int trackLeft = m_rcPrevBtn.right + trackPadX;
+    int trackRight = m_rcNextBtn.left - trackPadX;
+    int trackW = trackRight - trackLeft;
+
+    int barMidY = barY + barH / 2;
+    int trackH = MulDiv(6, dpi, 96);
+    int trackTop = barMidY - trackH / 2;
+    int trackBottom = trackTop + trackH;
+
+    m_rcTrackbar = { trackLeft, barY + MulDiv(4, dpi, 96), trackRight, barY + barH - MulDiv(4, dpi, 96) };
+
+    // 트랙바 배경 그리기 (어두운 레일)
+    HBRUSH hbrTrackBg = CreateSolidBrush(RGB(50, 50, 50));
+    HPEN hPenTrackBg = CreatePen(PS_SOLID, 1, RGB(70, 70, 70));
+    SelectObject(hdc, hbrTrackBg);
+    SelectObject(hdc, hPenTrackBg);
+    RoundRect(hdc, trackLeft, trackTop, trackRight, trackBottom, trackH, trackH);
+    SelectObject(hdc, oldPen);
+    SelectObject(hdc, oldBr);
+    DeleteObject(hPenTrackBg);
+    DeleteObject(hbrTrackBg);
+
+    // 진행된 비율만큼 채워진 바 그리기
+    int curIdx = m_fileList.GetCurrentIndex();
+    int totalCount = (int)m_fileList.GetCount();
+    float ratio = 0.0f;
+    if (totalCount > 1) {
+        ratio = (float)curIdx / (float)(totalCount - 1);
+    }
+    int fillW = (int)(ratio * trackW);
+
+    if (fillW > 0) {
+        HBRUSH hbrFill = CreateSolidBrush(RGB(45, 125, 230));
+        HPEN hPenFill = CreatePen(PS_SOLID, 1, RGB(70, 150, 255));
+        SelectObject(hdc, hbrFill);
+        SelectObject(hdc, hPenFill);
+        RoundRect(hdc, trackLeft, trackTop, trackLeft + fillW, trackBottom, trackH, trackH);
+        SelectObject(hdc, oldPen);
+        SelectObject(hdc, oldBr);
+        DeleteObject(hPenFill);
+        DeleteObject(hbrFill);
+    }
+
+    // 원형 썸(Thumb) 핸들 그리기
+    int thumbX = trackLeft + fillW;
+    int thumbR = MulDiv(7, dpi, 96);
+    if (m_hoverTrackbar || m_isDraggingTrackbar) thumbR += MulDiv(2, dpi, 96);
+
+    m_rcTrackThumb = { thumbX - thumbR - 2, barMidY - thumbR - 2, thumbX + thumbR + 2, barMidY + thumbR + 2 };
+
+    COLORREF clrThumbBg = (m_isDraggingTrackbar || m_hoverTrackbar) ? RGB(255, 255, 255) : RGB(230, 230, 230);
+    COLORREF clrThumbBorder = RGB(45, 125, 230);
+    HBRUSH hbrThumb = CreateSolidBrush(clrThumbBg);
+    HPEN hPenThumb = CreatePen(PS_SOLID, MulDiv(2, dpi, 96), clrThumbBorder);
+    SelectObject(hdc, hbrThumb);
+    SelectObject(hdc, hPenThumb);
+    Ellipse(hdc, thumbX - thumbR, barMidY - thumbR, thumbX + thumbR, barMidY + thumbR);
+    SelectObject(hdc, oldPen);
+    SelectObject(hdc, oldBr);
+    DeleteObject(hPenThumb);
+    DeleteObject(hbrThumb);
+
+    // 4. 버튼 텍스트 및 인덱스 카운터
     SetBkMode(hdc, TRANSPARENT);
     HFONT hFontBtn = CreateFontW(-MulDiv(13, dpi, 96), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"맑은 고딕");
@@ -1146,12 +1433,12 @@ void MainWindow::DrawBottomNavBar(HDC hdc, const RECT& rcClient) {
     DrawTextW(hdc, L"◀ 이전", -1, &m_rcPrevBtn, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     DrawTextW(hdc, L"다음 ▶", -1, &m_rcNextBtn, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-    // 중앙 인덱스 카운터
-    RECT rcMid = { m_rcPrevBtn.right, barY, m_rcNextBtn.left, barY + barH };
+    // 인덱스 카운터
+    RECT rcCount = { m_rcNextBtn.right + MulDiv(6, dpi, 96), btnY, barX + barW - MulDiv(8, dpi, 96), btnY + btnH };
     wchar_t indexStr[64];
-    swprintf_s(indexStr, L"%d / %d", m_fileList.GetCurrentIndex() + 1, (int)m_fileList.GetCount());
+    swprintf_s(indexStr, L"%d / %d", curIdx + 1, totalCount);
     SetTextColor(hdc, RGB(210, 210, 210));
-    DrawTextW(hdc, indexStr, -1, &rcMid, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    DrawTextW(hdc, indexStr, -1, &rcCount, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     SelectObject(hdc, oldFont);
     DeleteObject(hFontBtn);

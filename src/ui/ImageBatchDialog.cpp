@@ -839,15 +839,24 @@ void ImageBatchDialog::UpdatePreview() {
         DeleteDC(hdcMem);
     }
 
-    // 3. [변환 예정 이미지 미리보기 비트맵 생성] (m_rcPreviewNew 크기에 맞게 꽉 채움)
+    // 3. [변환 예정 이미지 미리보기 비트맵 생성] (화면에 표시된 원본 크기 배율을 기준으로 조정)
     int maxNewW = (m_rcPreviewNew.right - m_rcPreviewNew.left) - 20;
     int maxNewH = (m_rcPreviewNew.bottom - m_rcPreviewNew.top) - 50;
     if (maxNewW < 50) maxNewW = 50;
     if (maxNewH < 50) maxNewH = 50;
 
-    float nScale = (std::min)((float)maxNewW / m_prevNewW, (float)maxNewH / m_prevNewH);
-    int nW = (std::max)(1, (int)(m_prevNewW * nScale));
-    int nH = (std::max)(1, (int)(m_prevNewH * nScale));
+    // 원본 캔버스 표시 배율(oScale)을 기준으로 변경 이미지 표시 크기를 계산
+    int nW = (int)round(m_prevNewW * oScale);
+    int nH = (int)round(m_prevNewH * oScale);
+
+    // 확대로 인해 변환 캔버스 영역을 초과하는 경우에만 캔버스 최대치로 스케일다운
+    if (nW > maxNewW || nH > maxNewH) {
+        float fitScale = (std::min)((float)maxNewW / m_prevNewW, (float)maxNewH / m_prevNewH);
+        nW = (std::max)(1, (int)(m_prevNewW * fitScale));
+        nH = (std::max)(1, (int)(m_prevNewH * fitScale));
+    }
+    if (nW < 1) nW = 1;
+    if (nH < 1) nH = 1;
 
     BITMAPINFO bmiNew = {};
     bmiNew.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -944,7 +953,13 @@ void ImageBatchDialog::RenderSinglePreview(HDC hdc, const RECT& rc, const wchar_
 
     RECT rcBox = rc;
     InflateRect(&rcBox, -2, -2);
-    FrameRect(hdc, &rcBox, (HBRUSH)GetStockObject(GRAY_BRUSH));
+    HPEN hBoxPen = CreatePen(PS_SOLID, 1, RGB(215, 218, 222));
+    HGDIOBJ oldBoxPen = SelectObject(hdc, hBoxPen);
+    HGDIOBJ oldBoxBrush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    Rectangle(hdc, rcBox.left, rcBox.top, rcBox.right, rcBox.bottom);
+    SelectObject(hdc, oldBoxBrush);
+    SelectObject(hdc, oldBoxPen);
+    DeleteObject(hBoxPen);
 
     // 헤더 타이틀 영역
     SetBkMode(hdc, TRANSPARENT);
@@ -992,9 +1007,6 @@ void ImageBatchDialog::RenderSinglePreview(HDC hdc, const RECT& rc, const wchar_
     HGDIOBJ oldBm = SelectObject(hdcMem, hBmp);
 
     BitBlt(hdc, dstX, dstY, bmpW, bmpH, hdcMem, 0, 0, SRCCOPY);
-
-    RECT rcBorder = { dstX - 1, dstY - 1, dstX + bmpW + 1, dstY + bmpH + 1 };
-    FrameRect(hdc, &rcBorder, (HBRUSH)GetStockObject(BLACK_BRUSH));
 
     SelectObject(hdcMem, oldBm);
     DeleteDC(hdcMem);

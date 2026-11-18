@@ -41,6 +41,7 @@ private:
     // 렌더링
     void OnPaint(HDC hdc);
     void DrawTopLeftInfo(HDC hdc, const RECT& rcClient);
+    void DrawTopToolbar(HDC hdc, const RECT& rcClient);
     void DrawBottomNavBar(HDC hdc, const RECT& rcClient);
 
     HINSTANCE m_hInstance = nullptr;
@@ -71,12 +72,26 @@ private:
     bool m_isDragging = false;
     POINT m_lastMousePos = { 0, 0 };
 
-    // 하단 마우스 호버 네비게이션 컨트롤
+    // 상단 마우스 호버 컨트롤 툴바 (정보 및 표시 방식 조정)
+    bool m_showTopToolbar = false;
+    int m_hoverTopBtn = 0; // 0: 없음, 1: Fit, 2: 100%, 3: FitW, 4: FitH, 5: Full, 6: Exif
+    RECT m_rcBtnFit = { 0, 0, 0, 0 };
+    RECT m_rcBtn100 = { 0, 0, 0, 0 };
+    RECT m_rcBtnFitW = { 0, 0, 0, 0 };
+    RECT m_rcBtnFitH = { 0, 0, 0, 0 };
+    RECT m_rcBtnFull = { 0, 0, 0, 0 };
+    RECT m_rcBtnExif = { 0, 0, 0, 0 };
+
+    // 하단 마우스 호버 네비게이션 컨트롤 및 탐색 트랙바
     bool m_showBottomNav = false;
     bool m_hoverPrevBtn = false;
     bool m_hoverNextBtn = false;
     RECT m_rcPrevBtn = { 0, 0, 0, 0 };
     RECT m_rcNextBtn = { 0, 0, 0, 0 };
+    RECT m_rcTrackbar = { 0, 0, 0, 0 };
+    RECT m_rcTrackThumb = { 0, 0, 0, 0 };
+    bool m_hoverTrackbar = false;
+    bool m_isDraggingTrackbar = false;
     bool m_mouseTracking = false;
 
     // 전체화면 상태
