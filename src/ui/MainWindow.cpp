@@ -156,9 +156,15 @@ void MainWindow::LoadCurrentFile() {
     wchar_t title[512];
     LPCWSTR fName = PathFindFileNameW(path.c_str());
     if (m_currentImage) {
-        swprintf_s(title, L"%s - %u x %u - EasyPic [ %d / %d ]",
-            fName, m_currentImage->totalWidth, m_currentImage->totalHeight,
-            m_fileList.GetCurrentIndex() + 1, (int)m_fileList.GetCount());
+        if (m_currentImage->isIconMultiFrame) {
+            swprintf_s(title, L"%s - 아이콘 멀티 규격 (총 %d개 해상도) - EasyPic [ %d / %d ]",
+                fName, (int)m_currentImage->frames.size(),
+                m_fileList.GetCurrentIndex() + 1, (int)m_fileList.GetCount());
+        } else {
+            swprintf_s(title, L"%s - %u x %u - EasyPic [ %d / %d ]",
+                fName, m_currentImage->totalWidth, m_currentImage->totalHeight,
+                m_fileList.GetCurrentIndex() + 1, (int)m_fileList.GetCount());
+        }
 
         // GIF 애니메이션 타이머 설정
         if (m_currentImage->isAnimated && m_currentImage->frames.size() > 1) {
@@ -182,6 +188,14 @@ void MainWindow::RecalculateLayout() {
     int clientW = rc.right - rc.left;
     int clientH = rc.bottom - rc.top;
     if (clientW <= 0 || clientH <= 0) return;
+
+    if (m_currentImage->isIconMultiFrame) {
+        m_zoom = 1.0f;
+        m_fitZoom = 1.0f;
+        m_offsetX = 0;
+        m_offsetY = 0;
+        return;
+    }
 
     UINT imgW = m_currentImage->totalWidth;
     UINT imgH = m_currentImage->totalHeight;
@@ -913,137 +927,141 @@ void MainWindow::OnPaint(HDC hdc) {
 
     // 이미지 그리기
     if (m_currentImage && !m_currentImage->frames.empty()) {
-        const auto& curFrame = m_currentImage->frames[m_currentImage->currentFrame];
-        if (curFrame.hBitmap) {
-            HDC hdcSrc = CreateCompatibleDC(hdc);
-            HGDIOBJ oldSrcBm = SelectObject(hdcSrc, curFrame.hBitmap);
+        if (m_currentImage->isIconMultiFrame) {
+            RenderIconGrid(hdcMem, rc);
+        } else {
+            const auto& curFrame = m_currentImage->frames[m_currentImage->currentFrame];
+            if (curFrame.hBitmap) {
+                HDC hdcSrc = CreateCompatibleDC(hdc);
+                HGDIOBJ oldSrcBm = SelectObject(hdcSrc, curFrame.hBitmap);
 
-            SetStretchBltMode(hdcMem, HALFTONE);
-            SetBrushOrgEx(hdcMem, 0, 0, nullptr);
+                SetStretchBltMode(hdcMem, HALFTONE);
+                SetBrushOrgEx(hdcMem, 0, 0, nullptr);
 
-            int srcW = curFrame.width;
-            int srcH = curFrame.height;
-            int dstW = (int)(srcW * m_zoom);
-            int dstH = (int)(srcH * m_zoom);
+                int srcW = curFrame.width;
+                int srcH = curFrame.height;
+                int dstW = (int)(srcW * m_zoom);
+                int dstH = (int)(srcH * m_zoom);
 
-            if (m_rotationAngle == 90 || m_rotationAngle == 270) {
-                dstW = (int)(srcH * m_zoom);
-                dstH = (int)(srcW * m_zoom);
-            }
-
-            // 투명 알파 채널 유무에 따른 렌더링 분기
-            if (curFrame.hasAlpha) {
-                RECT rcImg = { m_offsetX, m_offsetY, m_offsetX + dstW, m_offsetY + dstH };
-
-                if (m_rotationAngle == 0 && !m_flipH && !m_flipV) {
-                    // 체커보드 패턴 채우기 (패닝과 일치하도록 브러시 원점 설정)
-                    int orgX = (m_offsetX % 16 + 16) % 16;
-                    int orgY = (m_offsetY % 16 + 16) % 16;
-                    SetBrushOrgEx(hdcMem, orgX, orgY, nullptr);
-                    FillRect(hdcMem, &rcImg, GetCheckerboardBrush());
-
-                    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-                    GdiAlphaBlend(hdcMem, m_offsetX, m_offsetY, dstW, dstH,
-                        hdcSrc, 0, 0, srcW, srcH, bf);
-                } else {
-                    int orgX = (m_offsetX % 16 + 16) % 16;
-                    int orgY = (m_offsetY % 16 + 16) % 16;
-                    SetBrushOrgEx(hdcMem, orgX, orgY, nullptr);
-                    FillRect(hdcMem, &rcImg, GetCheckerboardBrush());
-
-                    HDC hdcTemp = CreateCompatibleDC(hdc);
-                    HBITMAP hbmTemp = CreateCompatibleBitmap(hdc, srcW, srcH);
-                    HGDIOBJ oldTempBm = SelectObject(hdcTemp, hbmTemp);
-
-                    RECT rcSrcTemp = { 0, 0, srcW, srcH };
-                    SetBrushOrgEx(hdcTemp, 0, 0, nullptr);
-                    FillRect(hdcTemp, &rcSrcTemp, GetCheckerboardBrush());
-
-                    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-                    GdiAlphaBlend(hdcTemp, 0, 0, srcW, srcH, hdcSrc, 0, 0, srcW, srcH, bf);
-
-                    POINT pts[3];
-                    int left = m_offsetX;
-                    int top = m_offsetY;
-                    int right = m_offsetX + dstW;
-                    int bottom = m_offsetY + dstH;
-
-                    if (m_flipH) std::swap(left, right);
-                    if (m_flipV) std::swap(top, bottom);
-
-                    switch (m_rotationAngle) {
-                    case 0:
-                        pts[0] = { left, top };
-                        pts[1] = { right, top };
-                        pts[2] = { left, bottom };
-                        break;
-                    case 90:
-                        pts[0] = { right, top };
-                        pts[1] = { right, bottom };
-                        pts[2] = { left, top };
-                        break;
-                    case 180:
-                        pts[0] = { right, bottom };
-                        pts[1] = { left, bottom };
-                        pts[2] = { right, top };
-                        break;
-                    case 270:
-                        pts[0] = { left, bottom };
-                        pts[1] = { left, top };
-                        pts[2] = { right, bottom };
-                        break;
-                    }
-
-                    PlgBlt(hdcMem, pts, hdcTemp, 0, 0, srcW, srcH, nullptr, 0, 0);
-
-                    SelectObject(hdcTemp, oldTempBm);
-                    DeleteObject(hbmTemp);
-                    DeleteDC(hdcTemp);
+                if (m_rotationAngle == 90 || m_rotationAngle == 270) {
+                    dstW = (int)(srcH * m_zoom);
+                    dstH = (int)(srcW * m_zoom);
                 }
-            } else {
-                // 알파 없는 일반 이미지 고속 렌더링
-                if (m_rotationAngle == 0 && !m_flipH && !m_flipV) {
-                    StretchBlt(hdcMem, m_offsetX, m_offsetY, dstW, dstH,
-                        hdcSrc, 0, 0, srcW, srcH, SRCCOPY);
-                } else {
-                    POINT pts[3]; // TopLeft, TopRight, BottomLeft
-                    int left = m_offsetX;
-                    int top = m_offsetY;
-                    int right = m_offsetX + dstW;
-                    int bottom = m_offsetY + dstH;
 
-                    if (m_flipH) std::swap(left, right);
-                    if (m_flipV) std::swap(top, bottom);
+                // 투명 알파 채널 유무에 따른 렌더링 분기
+                if (curFrame.hasAlpha) {
+                    RECT rcImg = { m_offsetX, m_offsetY, m_offsetX + dstW, m_offsetY + dstH };
 
-                    switch (m_rotationAngle) {
-                    case 0:
-                        pts[0] = { left, top };
-                        pts[1] = { right, top };
-                        pts[2] = { left, bottom };
-                        break;
-                    case 90:
-                        pts[0] = { right, top };
-                        pts[1] = { right, bottom };
-                        pts[2] = { left, top };
-                        break;
-                    case 180:
-                        pts[0] = { right, bottom };
-                        pts[1] = { left, bottom };
-                        pts[2] = { right, top };
-                        break;
-                    case 270:
-                        pts[0] = { left, bottom };
-                        pts[1] = { left, top };
-                        pts[2] = { right, bottom };
-                        break;
+                    if (m_rotationAngle == 0 && !m_flipH && !m_flipV) {
+                        // 체커보드 패턴 채우기 (패닝과 일치하도록 브러시 원점 설정)
+                        int orgX = (m_offsetX % 16 + 16) % 16;
+                        int orgY = (m_offsetY % 16 + 16) % 16;
+                        SetBrushOrgEx(hdcMem, orgX, orgY, nullptr);
+                        FillRect(hdcMem, &rcImg, GetCheckerboardBrush());
+
+                        BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+                        GdiAlphaBlend(hdcMem, m_offsetX, m_offsetY, dstW, dstH,
+                            hdcSrc, 0, 0, srcW, srcH, bf);
+                    } else {
+                        int orgX = (m_offsetX % 16 + 16) % 16;
+                        int orgY = (m_offsetY % 16 + 16) % 16;
+                        SetBrushOrgEx(hdcMem, orgX, orgY, nullptr);
+                        FillRect(hdcMem, &rcImg, GetCheckerboardBrush());
+
+                        HDC hdcTemp = CreateCompatibleDC(hdc);
+                        HBITMAP hbmTemp = CreateCompatibleBitmap(hdc, srcW, srcH);
+                        HGDIOBJ oldTempBm = SelectObject(hdcTemp, hbmTemp);
+
+                        RECT rcSrcTemp = { 0, 0, srcW, srcH };
+                        SetBrushOrgEx(hdcTemp, 0, 0, nullptr);
+                        FillRect(hdcTemp, &rcSrcTemp, GetCheckerboardBrush());
+
+                        BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+                        GdiAlphaBlend(hdcTemp, 0, 0, srcW, srcH, hdcSrc, 0, 0, srcW, srcH, bf);
+
+                        POINT pts[3];
+                        int left = m_offsetX;
+                        int top = m_offsetY;
+                        int right = m_offsetX + dstW;
+                        int bottom = m_offsetY + dstH;
+
+                        if (m_flipH) std::swap(left, right);
+                        if (m_flipV) std::swap(top, bottom);
+
+                        switch (m_rotationAngle) {
+                        case 0:
+                            pts[0] = { left, top };
+                            pts[1] = { right, top };
+                            pts[2] = { left, bottom };
+                            break;
+                        case 90:
+                            pts[0] = { right, top };
+                            pts[1] = { right, bottom };
+                            pts[2] = { left, top };
+                            break;
+                        case 180:
+                            pts[0] = { right, bottom };
+                            pts[1] = { left, bottom };
+                            pts[2] = { right, top };
+                            break;
+                        case 270:
+                            pts[0] = { left, bottom };
+                            pts[1] = { left, top };
+                            pts[2] = { right, bottom };
+                            break;
+                        }
+
+                        PlgBlt(hdcMem, pts, hdcTemp, 0, 0, srcW, srcH, nullptr, 0, 0);
+
+                        SelectObject(hdcTemp, oldTempBm);
+                        DeleteObject(hbmTemp);
+                        DeleteDC(hdcTemp);
                     }
+                } else {
+                    // 알파 없는 일반 이미지 고속 렌더링
+                    if (m_rotationAngle == 0 && !m_flipH && !m_flipV) {
+                        StretchBlt(hdcMem, m_offsetX, m_offsetY, dstW, dstH,
+                            hdcSrc, 0, 0, srcW, srcH, SRCCOPY);
+                    } else {
+                        POINT pts[3]; // TopLeft, TopRight, BottomLeft
+                        int left = m_offsetX;
+                        int top = m_offsetY;
+                        int right = m_offsetX + dstW;
+                        int bottom = m_offsetY + dstH;
 
-                    PlgBlt(hdcMem, pts, hdcSrc, 0, 0, srcW, srcH, nullptr, 0, 0);
+                        if (m_flipH) std::swap(left, right);
+                        if (m_flipV) std::swap(top, bottom);
+
+                        switch (m_rotationAngle) {
+                        case 0:
+                            pts[0] = { left, top };
+                            pts[1] = { right, top };
+                            pts[2] = { left, bottom };
+                            break;
+                        case 90:
+                            pts[0] = { right, top };
+                            pts[1] = { right, bottom };
+                            pts[2] = { left, top };
+                            break;
+                        case 180:
+                            pts[0] = { right, bottom };
+                            pts[1] = { left, bottom };
+                            pts[2] = { right, top };
+                            break;
+                        case 270:
+                            pts[0] = { left, bottom };
+                            pts[1] = { left, top };
+                            pts[2] = { right, bottom };
+                            break;
+                        }
+
+                        PlgBlt(hdcMem, pts, hdcSrc, 0, 0, srcW, srcH, nullptr, 0, 0);
+                    }
                 }
-            }
 
-            SelectObject(hdcSrc, oldSrcBm);
-            DeleteDC(hdcSrc);
+                SelectObject(hdcSrc, oldSrcBm);
+                DeleteDC(hdcSrc);
+            }
         }
     } else {
         // 이미지가 없을 때 안내 문구
@@ -1077,6 +1095,171 @@ void MainWindow::OnPaint(HDC hdc) {
     DeleteDC(hdcMem);
 }
 
+void MainWindow::RenderIconGrid(HDC hdcMem, const RECT& rcClient) {
+    if (!m_currentImage || m_currentImage->frames.empty()) return;
+
+    UINT dpi = GetDpiForWindow(m_hWnd);
+    int clientW = rcClient.right - rcClient.left;
+    int clientH = rcClient.bottom - rcClient.top;
+
+    struct CardInfo {
+        int frameIdx;
+        int imgW;
+        int imgH;
+        int cardW;
+        int cardH;
+    };
+
+    int cardPad = MulDiv(10, dpi, 96);
+    int labelH = MulDiv(18, dpi, 96);
+    int gap = MulDiv(14, dpi, 96);
+
+    std::vector<CardInfo> cards;
+    cards.reserve(m_currentImage->frames.size());
+
+    for (size_t i = 0; i < m_currentImage->frames.size(); ++i) {
+        const auto& f = m_currentImage->frames[i];
+        if (!f.hBitmap || f.width == 0 || f.height == 0) continue;
+
+        CardInfo c;
+        c.frameIdx = (int)i;
+        c.imgW = f.width;
+        c.imgH = f.height;
+        c.cardW = (std::max)(c.imgW + cardPad * 2, (int)MulDiv(64, dpi, 96));
+        c.cardH = c.imgH + labelH + cardPad * 2;
+        cards.push_back(c);
+    }
+
+    if (cards.empty()) return;
+
+    // 플로우 레이아웃 계산: 가로폭에 맞춰 배치 후 넘어가면 다음 줄
+    int maxRowW = (std::max)(clientW - MulDiv(80, dpi, 96), (int)MulDiv(300, dpi, 96));
+
+    struct RowInfo {
+        std::vector<int> cardIndices;
+        int rowW = 0;
+        int rowH = 0;
+    };
+
+    std::vector<RowInfo> rows;
+    RowInfo curRow;
+    int curRowW = 0;
+
+    for (size_t i = 0; i < cards.size(); ++i) {
+        int itemW = cards[i].cardW;
+        int neededW = curRow.cardIndices.empty() ? itemW : (curRowW + gap + itemW);
+
+        if (!curRow.cardIndices.empty() && neededW > maxRowW) {
+            rows.push_back(curRow);
+            curRow = RowInfo();
+            curRowW = 0;
+        }
+
+        curRow.cardIndices.push_back((int)i);
+        curRowW = curRow.cardIndices.empty() ? itemW : (curRowW + (curRow.cardIndices.size() > 1 ? gap : 0) + itemW);
+        curRow.rowW = curRowW;
+        curRow.rowH = (std::max)(curRow.rowH, cards[i].cardH);
+    }
+    if (!curRow.cardIndices.empty()) {
+        rows.push_back(curRow);
+    }
+
+    // 전체 바운딩 높이 계산
+    int totalGridH = 0;
+    for (size_t r = 0; r < rows.size(); ++r) {
+        totalGridH += rows[r].rowH;
+        if (r > 0) totalGridH += gap;
+    }
+
+    // 화면 중앙 정렬 시작 좌표
+    int startY = (clientH - totalGridH) / 2 + m_offsetY;
+    if (startY < MulDiv(55, dpi, 96)) startY = MulDiv(55, dpi, 96) + m_offsetY;
+
+    // 폰트 생성
+    HFONT hFontLbl = CreateFontW(-MulDiv(11, dpi, 96), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"맑은 고딕");
+    HGDIOBJ oldFont = SelectObject(hdcMem, hFontLbl);
+
+    int curY = startY;
+    for (const auto& row : rows) {
+        int startX = (clientW - row.rowW) / 2 + m_offsetX;
+        int curX = startX;
+
+        for (int cIdx : row.cardIndices) {
+            const auto& c = cards[cIdx];
+            const auto& f = m_currentImage->frames[c.frameIdx];
+
+            int cardX = curX;
+            // 각 카드는 해당 행의 최대 높이(row.rowH) 기준으로 수직 중앙 정렬
+            int cardY = curY + (row.rowH - c.cardH) / 2;
+
+            RECT rcCard = { cardX, cardY, cardX + c.cardW, cardY + c.cardH };
+
+            // 1. 카드 배경 (다크 둥근 사각형)
+            HBRUSH hbrCard = CreateSolidBrush(RGB(28, 28, 28));
+            HPEN hPenCard = CreatePen(PS_SOLID, 1, RGB(55, 55, 55));
+            HGDIOBJ oldBr = SelectObject(hdcMem, hbrCard);
+            HGDIOBJ oldPen = SelectObject(hdcMem, hPenCard);
+            RoundRect(hdcMem, rcCard.left, rcCard.top, rcCard.right, rcCard.bottom, MulDiv(8, dpi, 96), MulDiv(8, dpi, 96));
+            SelectObject(hdcMem, oldPen);
+            SelectObject(hdcMem, oldBr);
+            DeleteObject(hPenCard);
+            DeleteObject(hbrCard);
+
+            // 2. 아이콘 영역 렌더링
+            int imgDstX = cardX + (c.cardW - c.imgW) / 2;
+            int imgDstY = cardY + cardPad;
+            RECT rcIcon = { imgDstX, imgDstY, imgDstX + c.imgW, imgDstY + c.imgH };
+
+            // 체커보드 배경 깔기
+            FillRect(hdcMem, &rcIcon, GetCheckerboardBrush());
+
+            // 비트맵 복사
+            HDC hdcSrc = CreateCompatibleDC(hdcMem);
+            HGDIOBJ oldSrcBm = SelectObject(hdcSrc, f.hBitmap);
+
+            if (f.hasAlpha) {
+                BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+                GdiAlphaBlend(hdcMem, imgDstX, imgDstY, c.imgW, c.imgH,
+                    hdcSrc, 0, 0, c.imgW, c.imgH, bf);
+            } else {
+                BitBlt(hdcMem, imgDstX, imgDstY, c.imgW, c.imgH,
+                    hdcSrc, 0, 0, SRCCOPY);
+            }
+
+            SelectObject(hdcSrc, oldSrcBm);
+            DeleteDC(hdcSrc);
+
+            // 3. 하단 라벨 렌더링
+            RECT rcLbl = { cardX + MulDiv(4, dpi, 96), cardY + c.cardH - labelH - MulDiv(4, dpi, 96),
+                           cardX + c.cardW - MulDiv(4, dpi, 96), cardY + c.cardH - MulDiv(4, dpi, 96) };
+
+            HBRUSH hbrPill = CreateSolidBrush(RGB(40, 40, 40));
+            HPEN hPenPill = CreatePen(PS_SOLID, 1, RGB(65, 65, 65));
+            SelectObject(hdcMem, hbrPill);
+            SelectObject(hdcMem, hPenPill);
+            RoundRect(hdcMem, rcLbl.left, rcLbl.top, rcLbl.right, rcLbl.bottom, MulDiv(4, dpi, 96), MulDiv(4, dpi, 96));
+            SelectObject(hdcMem, oldPen);
+            SelectObject(hdcMem, oldBr);
+            DeleteObject(hPenPill);
+            DeleteObject(hbrPill);
+
+            wchar_t szDim[64];
+            swprintf_s(szDim, L"%u × %u", c.imgW, c.imgH);
+            SetBkMode(hdcMem, TRANSPARENT);
+            SetTextColor(hdcMem, RGB(225, 225, 225));
+            DrawTextW(hdcMem, szDim, -1, &rcLbl, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+            curX += c.cardW + gap;
+        }
+
+        curY += row.rowH + gap;
+    }
+
+    SelectObject(hdcMem, oldFont);
+    DeleteObject(hFontLbl);
+}
+
 void MainWindow::DrawTopLeftInfo(HDC hdc, const RECT& rcClient) {
     if (!m_config.showOverlayInfo || !m_currentImage) return;
 
@@ -1094,9 +1277,15 @@ void MainWindow::DrawTopLeftInfo(HDC hdc, const RECT& rcClient) {
 
     std::vector<std::wstring> lines;
     wchar_t line1[512];
-    swprintf_s(line1, L"[%d / %d]  %s  |  %u x %u  |  %d%%  |  %.2f MB",
-        m_fileList.GetCurrentIndex() + 1, (int)m_fileList.GetCount(),
-        fName, m_currentImage->totalWidth, m_currentImage->totalHeight, zoomPercent, sizeMb);
+    if (m_currentImage->isIconMultiFrame) {
+        swprintf_s(line1, L"[%d / %d]  %s  |  아이콘 멀티 규격 (총 %d개 해상도 프레임)  |  %.2f MB",
+            m_fileList.GetCurrentIndex() + 1, (int)m_fileList.GetCount(),
+            fName, (int)m_currentImage->frames.size(), sizeMb);
+    } else {
+        swprintf_s(line1, L"[%d / %d]  %s  |  %u x %u  |  %d%%  |  %.2f MB",
+            m_fileList.GetCurrentIndex() + 1, (int)m_fileList.GetCount(),
+            fName, m_currentImage->totalWidth, m_currentImage->totalHeight, zoomPercent, sizeMb);
+    }
     lines.push_back(line1);
 
     if (m_showDetailedExif) {
@@ -1206,8 +1395,13 @@ void MainWindow::DrawTopToolbar(HDC hdc, const RECT& rcClient) {
     int zoomPercent = (int)(m_zoom * 100.0f + 0.5f);
 
     wchar_t szInfo[256];
-    swprintf_s(szInfo, L"%s  |  %u x %u  |  %d%%  |  %.2f MB",
-        fName, m_currentImage->totalWidth, m_currentImage->totalHeight, zoomPercent, sizeMb);
+    if (m_currentImage->isIconMultiFrame) {
+        swprintf_s(szInfo, L"%s  |  아이콘 멀티 규격 (총 %d개 해상도 일괄 표시)  |  %.2f MB",
+            fName, (int)m_currentImage->frames.size(), sizeMb);
+    } else {
+        swprintf_s(szInfo, L"%s  |  %u x %u  |  %d%%  |  %.2f MB",
+            fName, m_currentImage->totalWidth, m_currentImage->totalHeight, zoomPercent, sizeMb);
+    }
 
     SetBkMode(hdc, TRANSPARENT);
     HFONT hFontInfo = CreateFontW(-MulDiv(12, dpi, 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,

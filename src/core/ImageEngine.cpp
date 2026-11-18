@@ -447,8 +447,10 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeFileInternal(const std::wstring&
 
     // 프레임 디코딩
     // GIF 등 멀티프레임 애니메이션 처리 (단, 프레임이 너무 많을 경우 최대 300프레임 제한)
+    bool isIco = (loaded->fileType == L".ICO" || loaded->fileType == L".CUR");
     UINT maxFramesToLoad = (frameCount > 1) ? std::min(frameCount, 300u) : 1u;
-    loaded->isAnimated = (frameCount > 1);
+    loaded->isAnimated = (frameCount > 1) && !isIco;
+    loaded->isIconMultiFrame = isIco && (frameCount > 1);
 
     for (UINT i = 0; i < maxFramesToLoad; ++i) {
         IWICBitmapFrameDecode* pFrame = nullptr;
@@ -529,6 +531,15 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeFileInternal(const std::wstring&
 
     if (loaded->frames.empty()) {
         return nullptr;
+    }
+
+    // 멀티 해상도 아이콘인 경우 큰 해상도부터 내림차순 정렬
+    if (loaded->isIconMultiFrame && loaded->frames.size() > 1) {
+        std::sort(loaded->frames.begin(), loaded->frames.end(), [](const ImageFrame& a, const ImageFrame& b) {
+            return (a.width * a.height) > (b.width * b.height);
+        });
+        loaded->totalWidth = loaded->frames[0].width;
+        loaded->totalHeight = loaded->frames[0].height;
     }
 
     return loaded;

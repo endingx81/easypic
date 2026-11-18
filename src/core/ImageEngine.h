@@ -17,6 +17,7 @@ struct LoadedImage {
     UINT totalHeight = 0;
     int currentFrame = 0;
     bool isAnimated = false;
+    bool isIconMultiFrame = false;
     int orientation = 1; // EXIF Orientation 1~8
     ULONGLONG fileSize = 0;
     std::wstring fileType;

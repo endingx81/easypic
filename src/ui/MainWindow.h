@@ -43,6 +43,7 @@ private:
     void DrawTopLeftInfo(HDC hdc, const RECT& rcClient);
     void DrawTopToolbar(HDC hdc, const RECT& rcClient);
     void DrawBottomNavBar(HDC hdc, const RECT& rcClient);
+    void RenderIconGrid(HDC hdcMem, const RECT& rcClient);
 
     HINSTANCE m_hInstance = nullptr;
     HWND m_hWnd = nullptr;
