@@ -120,6 +120,13 @@ void MainWindow::NavigatePrev() {
     LoadCurrentFile();
 }
 
+void MainWindow::ReloadCurrentImage() {
+    LoadCurrentFile();
+    if (m_hWnd) {
+        InvalidateRect(m_hWnd, nullptr, FALSE);
+    }
+}
+
 void MainWindow::LoadCurrentFile() {
     std::wstring path = m_fileList.GetCurrentPath();
     LogDebug(L"[MainWindow::LoadCurrentFile] start: %s", path.c_str());

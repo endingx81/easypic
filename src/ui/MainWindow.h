@@ -16,6 +16,7 @@ public:
     void OpenFile(const std::wstring& filePath);
     void NavigateNext();
     void NavigatePrev();
+    void ReloadCurrentImage();
 
     HWND GetHWND() const { return m_hWnd; }
 

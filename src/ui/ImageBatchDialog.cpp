@@ -1,4 +1,5 @@
 #include "ImageBatchDialog.h"
+#include "MainWindow.h"
 #include "ImageEngine.h"
 #include "CustomImageDecoders.h"
 #include "FileList.h"
@@ -62,6 +63,141 @@ static std::wstring FormatFileSize(ULONGLONG size) {
         swprintf_s(buf, L"%llu B", size);
     }
     return buf;
+}
+
+// 미리보기(UpdatePreview)와 실제 파일 변환(ProcessSingleItem)이 100% 동일하게 공유하는 단일 통합 변환 엔진
+static HBITMAP RenderTransformedBitmap(
+    HBITMAP hSrc,
+    UINT srcW,
+    UINT srcH,
+    UINT targetW,
+    UINT targetH,
+    int rotation,       // 0, 90, 180, 270
+    bool flipH,
+    bool flipV,
+    bool hasAlpha,
+    bool isCheckerBg = false,
+    bool isOpaqueJpeg = false
+) {
+    if (!hSrc || srcW == 0 || srcH == 0 || targetW == 0 || targetH == 0) return nullptr;
+
+    BITMAPINFO bmi = {};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = (LONG)targetW;
+    bmi.bmiHeader.biHeight = -(LONG)targetH; // Top-down DIB
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    void* pBits = nullptr;
+    HDC hdcScreen = GetDC(nullptr);
+    HBITMAP hDst = CreateDIBSection(hdcScreen, &bmi, DIB_RGB_COLORS, &pBits, nullptr, 0);
+    if (!hDst || !pBits) {
+        if (hdcScreen) ReleaseDC(nullptr, hdcScreen);
+        return nullptr;
+    }
+
+    HDC hdcDst = CreateCompatibleDC(hdcScreen);
+    HDC hdcSrc = CreateCompatibleDC(hdcScreen);
+    HGDIOBJ oldDstBm = SelectObject(hdcDst, hDst);
+    HGDIOBJ oldSrcBm = SelectObject(hdcSrc, hSrc);
+
+    // 1. 배경 처리
+    RECT rc = { 0, 0, (int)targetW, (int)targetH };
+    if (isCheckerBg) {
+        FillRect(hdcDst, &rc, GetBatchCheckerBrush());
+    } else if (isOpaqueJpeg) {
+        FillRect(hdcDst, &rc, (HBRUSH)GetStockObject(WHITE_BRUSH));
+    }
+
+    // 2. 고품질 하프톤 블렌딩 설정
+    SetStretchBltMode(hdcDst, HALFTONE);
+    SetBrushOrgEx(hdcDst, 0, 0, nullptr);
+
+    // 3. 기하학적 변환 렌더링 (화면 미리보기와 100% 동일한 GDI 좌표계)
+    if (rotation == 0 && !flipH && !flipV) {
+        if (hasAlpha && (isCheckerBg || isOpaqueJpeg)) {
+            BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+            GdiAlphaBlend(hdcDst, 0, 0, targetW, targetH, hdcSrc, 0, 0, srcW, srcH, bf);
+        } else {
+            StretchBlt(hdcDst, 0, 0, targetW, targetH, hdcSrc, 0, 0, srcW, srcH, SRCCOPY);
+        }
+    } else {
+        POINT pts[3];
+        int left = 0, top = 0, right = (int)targetW, bottom = (int)targetH;
+        if (flipH) std::swap(left, right);
+        if (flipV) std::swap(top, bottom);
+
+        switch (rotation) {
+        case 0:   pts[0] = { left, top };     pts[1] = { right, top };    pts[2] = { left, bottom };  break;
+        case 90:  pts[0] = { right, top };    pts[1] = { right, bottom }; pts[2] = { left, top };     break;
+        case 180: pts[0] = { right, bottom }; pts[1] = { left, bottom };  pts[2] = { right, top };    break;
+        case 270: pts[0] = { left, bottom };  pts[1] = { left, top };     pts[2] = { right, bottom }; break;
+        default:  pts[0] = { left, top };     pts[1] = { right, top };    pts[2] = { left, bottom };  break;
+        }
+        PlgBlt(hdcDst, pts, hdcSrc, 0, 0, srcW, srcH, nullptr, 0, 0);
+    }
+
+    SelectObject(hdcSrc, oldSrcBm);
+    DeleteDC(hdcSrc);
+    SelectObject(hdcDst, oldDstBm);
+    DeleteDC(hdcDst);
+    ReleaseDC(nullptr, hdcScreen);
+
+    // 4. 투명 알파 채널 안전 보정 (PNG 저장 시 GDI가 알파를 0으로 덮어쓴 경우 0xFF 복원)
+    if (!isCheckerBg && !isOpaqueJpeg) {
+        uint32_t* pPix = (uint32_t*)pBits;
+        size_t total = (size_t)targetW * targetH;
+        bool allZero = true;
+        for (size_t i = 0; i < total; ++i) {
+            if ((pPix[i] >> 24) != 0) {
+                allZero = false;
+                break;
+            }
+        }
+        if (allZero) {
+            for (size_t i = 0; i < total; ++i) {
+                pPix[i] |= 0xFF000000;
+            }
+        }
+    }
+
+    return hDst;
+}
+
+// 투명 배경 흰색 알파 합성 (JPEG 등 불투명 포맷 저장 시 검게 타는 현상 완전 방지)
+static std::vector<BYTE> ConvertTo24bppWithAlphaBlend(HBITMAP hBmp, UINT width, UINT height, UINT& outStride) {
+    outStride = ((width * 3 + 3) / 4) * 4;
+    std::vector<BYTE> bgrData((size_t)outStride * height, 0xFF);
+
+    DIBSECTION ds;
+    if (GetObjectW(hBmp, sizeof(ds), &ds) == 0 || !ds.dsBm.bmBits) return bgrData;
+
+    const uint32_t* src = (const uint32_t*)ds.dsBm.bmBits;
+
+    for (UINT y = 0; y < height; ++y) {
+        BYTE* rowDst = &bgrData[(size_t)y * outStride];
+        const uint32_t* rowSrc = &src[(size_t)y * width];
+        for (UINT x = 0; x < width; ++x) {
+            uint32_t pixel = rowSrc[x];
+            uint32_t a = (pixel >> 24) & 0xFF;
+            uint32_t r = (pixel >> 16) & 0xFF;
+            uint32_t g = (pixel >> 8) & 0xFF;
+            uint32_t b = pixel & 0xFF;
+
+            if (a < 255) {
+                // 흰색 배경(255, 255, 255)과 알파 블렌딩 합성
+                r = (r * a + 255 * (255 - a)) / 255;
+                g = (g * a + 255 * (255 - a)) / 255;
+                b = (b * a + 255 * (255 - a)) / 255;
+            }
+
+            rowDst[x * 3 + 0] = (BYTE)b;
+            rowDst[x * 3 + 1] = (BYTE)g;
+            rowDst[x * 3 + 2] = (BYTE)r;
+        }
+    }
+    return bgrData;
 }
 
 #define WM_BATCH_PROGRESS   (WM_USER + 201)
@@ -274,6 +410,8 @@ void ImageBatchDialog::InitControls() {
     SendMessageW(m_hCmbRotate, CB_ADDSTRING, 0, (LPARAM)L"시계방향 90° 회전");
     SendMessageW(m_hCmbRotate, CB_ADDSTRING, 0, (LPARAM)L"180° 회전");
     SendMessageW(m_hCmbRotate, CB_ADDSTRING, 0, (LPARAM)L"반시계방향 90° (270°) 회전");
+    SendMessageW(m_hCmbRotate, CB_ADDSTRING, 0, (LPARAM)L"좌우 반전 (수평 뒤집기)");
+    SendMessageW(m_hCmbRotate, CB_ADDSTRING, 0, (LPARAM)L"상하 반전 (수직 뒤집기)");
     SendMessageW(m_hCmbRotate, CB_SETCURSEL, 0, 0);
 
     m_hChkFlipH = CreateWindowExW(0, L"BUTTON", L"좌우 반전 (Horizontal)", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
@@ -287,8 +425,8 @@ void ImageBatchDialog::InitControls() {
     SendMessageW(m_hCmbFormat, CB_ADDSTRING, 0, (LPARAM)L"원본 포맷 유지");
     SendMessageW(m_hCmbFormat, CB_ADDSTRING, 0, (LPARAM)L"JPEG (.jpg)");
     SendMessageW(m_hCmbFormat, CB_ADDSTRING, 0, (LPARAM)L"PNG 무손실 (.png)");
-    SendMessageW(m_hCmbFormat, CB_ADDSTRING, 0, (LPARAM)L"Google WebP (.webp)");
     SendMessageW(m_hCmbFormat, CB_ADDSTRING, 0, (LPARAM)L"Windows 비트맵 (.bmp)");
+    SendMessageW(m_hCmbFormat, CB_ADDSTRING, 0, (LPARAM)L"TIFF 무손실 (.tif)");
     SendMessageW(m_hCmbFormat, CB_SETCURSEL, 0, 0);
 
     m_hEdtQuality = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"90", WS_CHILD | WS_VISIBLE | ES_NUMBER,
@@ -315,7 +453,7 @@ void ImageBatchDialog::InitControls() {
 
     m_hRadNameSuffix = CreateWindowExW(0, L"BUTTON", L"접미사 (뒤에 붙이기):", WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_RAD_NAME_SUFFIX, hInst, nullptr);
-    m_hEdtSuffix = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"_resized", WS_CHILD | WS_VISIBLE,
+    m_hEdtSuffix = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"_edit", WS_CHILD | WS_VISIBLE,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_EDT_SUFFIX, hInst, nullptr);
 
     m_hRadNameSeq = CreateWindowExW(0, L"BUTTON", L"일련번호 매기기:", WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
@@ -344,6 +482,7 @@ void ImageBatchDialog::InitControls() {
     }, (LPARAM)m_hFont);
 
     SendMessageW(m_hBtnConvertAll, WM_SETFONT, (WPARAM)m_hFontBold, TRUE);
+    UpdateOptionControlsEnableState();
 }
 
 void ImageBatchDialog::UpdateLayout(int width, int height) {
@@ -641,7 +780,7 @@ void ImageBatchDialog::ReadOptionsFromUI() {
     m_options.axisPixels = _wtoi(buf);
     if (m_options.axisPixels <= 0) m_options.axisPixels = 1920;
 
-    // 회전
+    // 회전 및 반전
     int rotIdx = (int)SendMessageW(m_hCmbRotate, CB_GETCURSEL, 0, 0);
     switch (rotIdx) {
     case 1: m_options.rotation = 90; break;
@@ -649,8 +788,12 @@ void ImageBatchDialog::ReadOptionsFromUI() {
     case 3: m_options.rotation = 270; break;
     default: m_options.rotation = 0; break;
     }
-    m_options.flipH = (Button_GetCheck(m_hChkFlipH) == BST_CHECKED);
-    m_options.flipV = (Button_GetCheck(m_hChkFlipV) == BST_CHECKED);
+    bool chkH = (Button_GetCheck(m_hChkFlipH) == BST_CHECKED);
+    bool chkV = (Button_GetCheck(m_hChkFlipV) == BST_CHECKED);
+    if (rotIdx == 4) chkH = true; // 콤보박스 좌우 반전
+    if (rotIdx == 5) chkV = true; // 콤보박스 상하 반전
+    m_options.flipH = chkH;
+    m_options.flipV = chkV;
 
     // 포맷 및 품질
     m_options.format = (BatchFormat)SendMessageW(m_hCmbFormat, CB_GETCURSEL, 0, 0);
@@ -676,6 +819,40 @@ void ImageBatchDialog::ReadOptionsFromUI() {
     m_options.suffix = buf;
     GetWindowTextW(m_hEdtSeqBase, buf, 256);
     m_options.seqBase = buf;
+
+    UpdateOptionControlsEnableState();
+}
+
+void ImageBatchDialog::UpdateOptionControlsEnableState() {
+    bool enableResize = (Button_GetCheck(m_hChkResize) == BST_CHECKED);
+    EnableWindow(m_hRadPct, enableResize);
+    EnableWindow(m_hRadExact, enableResize);
+    EnableWindow(m_hRadAxis, enableResize);
+
+    bool isPct = enableResize && (Button_GetCheck(m_hRadPct) == BST_CHECKED);
+    bool isExact = enableResize && (Button_GetCheck(m_hRadExact) == BST_CHECKED);
+    bool isAxis = enableResize && (Button_GetCheck(m_hRadAxis) == BST_CHECKED);
+
+    EnableWindow(m_hEdtPct, isPct);
+    EnableWindow(m_hEdtWidth, isExact);
+    EnableWindow(m_hEdtHeight, isExact);
+    EnableWindow(m_hChkAspect, isExact);
+    EnableWindow(m_hCmbAxis, isAxis);
+    EnableWindow(m_hEdtAxis, isAxis);
+
+    bool isCustomDest = (Button_GetCheck(m_hRadDestCustom) == BST_CHECKED);
+    EnableWindow(m_hEdtDestPath, isCustomDest);
+    EnableWindow(m_hBtnDestBrowse, isCustomDest);
+
+    bool isPrefix = (Button_GetCheck(m_hRadNamePrefix) == BST_CHECKED);
+    bool isSuffix = (Button_GetCheck(m_hRadNameSuffix) == BST_CHECKED);
+    bool isSeq = (Button_GetCheck(m_hRadNameSeq) == BST_CHECKED);
+    EnableWindow(m_hEdtPrefix, isPrefix);
+    EnableWindow(m_hEdtSuffix, isSuffix);
+    EnableWindow(m_hEdtSeqBase, isSeq);
+
+    int fmt = (int)SendMessageW(m_hCmbFormat, CB_GETCURSEL, 0, 0);
+    EnableWindow(m_hEdtQuality, (fmt == 0 || fmt == 1));
 }
 
 void ImageBatchDialog::UpdatePreview() {
@@ -858,56 +1035,15 @@ void ImageBatchDialog::UpdatePreview() {
     if (nW < 1) nW = 1;
     if (nH < 1) nH = 1;
 
-    BITMAPINFO bmiNew = {};
-    bmiNew.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmiNew.bmiHeader.biWidth = nW;
-    bmiNew.bmiHeader.biHeight = -nH;
-    bmiNew.bmiHeader.biPlanes = 1;
-    bmiNew.bmiHeader.biBitCount = 32;
-    bmiNew.bmiHeader.biCompression = BI_RGB;
-
-    void* pBitsNew = nullptr;
-    m_hPreviewNewBmp = CreateDIBSection(hdcScreen, &bmiNew, DIB_RGB_COLORS, &pBitsNew, nullptr, 0);
-    if (m_hPreviewNewBmp) {
-        HDC hdcMem = CreateCompatibleDC(hdcScreen);
-        HGDIOBJ oldMemBm = SelectObject(hdcMem, m_hPreviewNewBmp);
-
-        RECT rcDst = { 0, 0, nW, nH };
-        FillRect(hdcMem, &rcDst, GetBatchCheckerBrush());
-
-        HDC hdcSrc = CreateCompatibleDC(hdcScreen);
-        HGDIOBJ oldSrcBm = SelectObject(hdcSrc, hRaw);
-
-        SetStretchBltMode(hdcMem, HALFTONE);
-        SetBrushOrgEx(hdcMem, 0, 0, nullptr);
-
-        if (m_options.rotation == 0 && !m_options.flipH && !m_options.flipV) {
-            if (hasAlpha) {
-                BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-                GdiAlphaBlend(hdcMem, 0, 0, nW, nH, hdcSrc, 0, 0, rawW, rawH, bf);
-            } else {
-                StretchBlt(hdcMem, 0, 0, nW, nH, hdcSrc, 0, 0, rawW, rawH, SRCCOPY);
-            }
-        } else {
-            POINT pts[3];
-            int left = 0, top = 0, right = nW, bottom = nH;
-            if (m_options.flipH) std::swap(left, right);
-            if (m_options.flipV) std::swap(top, bottom);
-
-            switch (m_options.rotation) {
-            case 0:   pts[0] = { left, top };     pts[1] = { right, top };    pts[2] = { left, bottom };  break;
-            case 90:  pts[0] = { right, top };    pts[1] = { right, bottom }; pts[2] = { left, top };     break;
-            case 180: pts[0] = { right, bottom }; pts[1] = { left, bottom };  pts[2] = { right, top };    break;
-            case 270: pts[0] = { left, bottom };  pts[1] = { left, top };     pts[2] = { right, bottom }; break;
-            }
-            PlgBlt(hdcMem, pts, hdcSrc, 0, 0, rawW, rawH, nullptr, 0, 0);
-        }
-
-        SelectObject(hdcSrc, oldSrcBm);
-        DeleteDC(hdcSrc);
-        SelectObject(hdcMem, oldMemBm);
-        DeleteDC(hdcMem);
-    }
+    // 3. [변환 예정 이미지 미리보기 비트맵 생성] (단일 통합 변환 엔진 호출)
+    m_hPreviewNewBmp = RenderTransformedBitmap(
+        hRaw, rawW, rawH,
+        (UINT)nW, (UINT)nH,
+        m_options.rotation, m_options.flipH, m_options.flipV,
+        hasAlpha,
+        /*isCheckerBg=*/ true,
+        /*isOpaqueJpeg=*/ (m_options.format == BatchFormat::JPG)
+    );
 
     ReleaseDC(nullptr, hdcScreen);
     if (needDeleteRaw && hRaw) {
@@ -934,8 +1070,8 @@ void ImageBatchDialog::RenderPreview(HDC hdc) {
     case BatchFormat::Original: extStr = L"원본 포맷 유지"; break;
     case BatchFormat::JPG: extStr = L"JPG (품질: " + std::to_wstring(m_options.jpegQuality) + L"%)"; break;
     case BatchFormat::PNG: extStr = L"PNG"; break;
-    case BatchFormat::WEBP: extStr = L"WEBP"; break;
     case BatchFormat::BMP: extStr = L"BMP"; break;
+    case BatchFormat::TIFF: extStr = L"TIFF"; break;
     }
 
     wchar_t newSub[128];
@@ -1013,60 +1149,46 @@ void ImageBatchDialog::RenderSinglePreview(HDC hdc, const RECT& rc, const wchar_
 }
 
 bool ImageBatchDialog::ProcessSingleItem(const BatchItem& item, const BatchOptions& opts, int seqIndex, std::wstring& outMsg) {
-    IWICImagingFactory* pFactory = nullptr;
-    HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pFactory));
-    if (FAILED(hr) || !pFactory) {
-        outMsg = L"WIC 팩토리 생성 실패";
-        return false;
-    }
+    UINT rawW = 0, rawH = 0;
+    HBITMAP hRaw = nullptr;
+    bool hasAlpha = false;
 
-    IWICBitmapSource* pSource = nullptr;
-    UINT srcW = 0, srcH = 0;
-
-    // 디코딩
+    // 1. 디코딩 (파일 핸들 즉시 해제 및 32bpp DIB 메모리 비트맵 획득)
     if (CustomImageDecoders::IsCustomFormat(item.filePath)) {
-        HBITMAP hCustom = CustomImageDecoders::Decode(item.filePath, srcW, srcH);
-        if (hCustom && srcW > 0 && srcH > 0) {
-            IWICBitmap* pWicBmp = nullptr;
-            hr = pFactory->CreateBitmapFromHBITMAP(hCustom, nullptr, WICBitmapUseAlpha, &pWicBmp);
-            if (SUCCEEDED(hr) && pWicBmp) pSource = pWicBmp;
-            DeleteObject(hCustom);
-        }
+        hRaw = CustomImageDecoders::Decode(item.filePath, rawW, rawH);
     } else {
-        IWICBitmapDecoder* pDec = nullptr;
-        hr = pFactory->CreateDecoderFromFilename(item.filePath.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &pDec);
-        if (SUCCEEDED(hr) && pDec) {
-            IWICBitmapFrameDecode* pFm = nullptr;
-            hr = pDec->GetFrame(0, &pFm);
-            if (SUCCEEDED(hr) && pFm) {
-                pFm->GetSize(&srcW, &srcH);
-                pSource = pFm;
-            }
-            pDec->Release();
+        auto loaded = ImageEngine::Instance().LoadImageFile(item.filePath);
+        if (loaded && !loaded->frames.empty()) {
+            rawW = loaded->frames[0].width;
+            rawH = loaded->frames[0].height;
+            hasAlpha = loaded->frames[0].hasAlpha;
+            hRaw = (HBITMAP)CopyImage(loaded->frames[0].hBitmap, IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
         }
     }
 
-    if (!pSource || srcW == 0 || srcH == 0) {
-        if (pSource) pSource->Release();
-        pFactory->Release();
-        outMsg = L"이미지 디코딩 실패";
+    if (!hRaw || rawW == 0 || rawH == 0) {
+        if (hRaw) DeleteObject(hRaw);
+        outMsg = L"디코딩 실패";
         return false;
     }
 
-    // 1. 크기 계산
-    UINT dstW = srcW;
-    UINT dstH = srcH;
+    IWICImagingFactory* pFactory = nullptr;
+    CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pFactory));
+
+    // 2. 크기 계산
+    UINT dstW = rawW;
+    UINT dstH = rawH;
     if (opts.enableResize) {
         switch (opts.resizeMode) {
         case BatchResizeMode::Percent:
-            dstW = (std::max)(1u, (UINT)(srcW * opts.percent / 100));
-            dstH = (std::max)(1u, (UINT)(srcH * opts.percent / 100));
+            dstW = (std::max)(1u, (UINT)(rawW * opts.percent / 100));
+            dstH = (std::max)(1u, (UINT)(rawH * opts.percent / 100));
             break;
         case BatchResizeMode::ExactPixels:
             if (opts.keepAspect) {
-                float scale = (std::min)((float)opts.exactW / srcW, (float)opts.exactH / srcH);
-                dstW = (std::max)(1u, (UINT)(srcW * scale));
-                dstH = (std::max)(1u, (UINT)(srcH * scale));
+                float scale = (std::min)((float)opts.exactW / rawW, (float)opts.exactH / rawH);
+                dstW = (std::max)(1u, (UINT)(rawW * scale));
+                dstH = (std::max)(1u, (UINT)(rawH * scale));
             } else {
                 dstW = (std::max)(1u, (UINT)opts.exactW);
                 dstH = (std::max)(1u, (UINT)opts.exactH);
@@ -1076,29 +1198,29 @@ bool ImageBatchDialog::ProcessSingleItem(const BatchItem& item, const BatchOptio
             switch (opts.axisType) {
             case BatchAxisType::Width:
                 dstW = (std::max)(1u, (UINT)opts.axisPixels);
-                dstH = (std::max)(1u, (UINT)round((double)opts.axisPixels * srcH / srcW));
+                dstH = (std::max)(1u, (UINT)round((double)opts.axisPixels * rawH / rawW));
                 break;
             case BatchAxisType::Height:
                 dstH = (std::max)(1u, (UINT)opts.axisPixels);
-                dstW = (std::max)(1u, (UINT)round((double)opts.axisPixels * srcW / srcH));
+                dstW = (std::max)(1u, (UINT)round((double)opts.axisPixels * rawW / rawH));
                 break;
             case BatchAxisType::LongEdge: {
-                if (srcW >= srcH) {
+                if (rawW >= rawH) {
                     dstW = (std::max)(1u, (UINT)opts.axisPixels);
-                    dstH = (std::max)(1u, (UINT)round((double)opts.axisPixels * srcH / srcW));
+                    dstH = (std::max)(1u, (UINT)round((double)opts.axisPixels * rawH / rawW));
                 } else {
                     dstH = (std::max)(1u, (UINT)opts.axisPixels);
-                    dstW = (std::max)(1u, (UINT)round((double)opts.axisPixels * srcW / srcH));
+                    dstW = (std::max)(1u, (UINT)round((double)opts.axisPixels * rawW / rawH));
                 }
                 break;
             }
             case BatchAxisType::ShortEdge: {
-                if (srcW <= srcH) {
+                if (rawW <= rawH) {
                     dstW = (std::max)(1u, (UINT)opts.axisPixels);
-                    dstH = (std::max)(1u, (UINT)round((double)opts.axisPixels * srcH / srcW));
+                    dstH = (std::max)(1u, (UINT)round((double)opts.axisPixels * rawH / rawW));
                 } else {
                     dstH = (std::max)(1u, (UINT)opts.axisPixels);
-                    dstW = (std::max)(1u, (UINT)round((double)opts.axisPixels * srcW / srcH));
+                    dstW = (std::max)(1u, (UINT)round((double)opts.axisPixels * rawW / rawH));
                 }
                 break;
             }
@@ -1108,49 +1230,33 @@ bool ImageBatchDialog::ProcessSingleItem(const BatchItem& item, const BatchOptio
         }
     }
 
-    // 2. 리사이징 (Scaler)
-    IWICBitmapSource* pProcessed = pSource;
-    pProcessed->AddRef();
-
-    if (dstW != srcW || dstH != srcH) {
-        IWICBitmapScaler* pScaler = nullptr;
-        hr = pFactory->CreateBitmapScaler(&pScaler);
-        if (SUCCEEDED(hr) && pScaler) {
-            hr = pScaler->Initialize(pProcessed, dstW, dstH, WICBitmapInterpolationModeHighQualityCubic);
-            if (SUCCEEDED(hr)) {
-                pProcessed->Release();
-                pProcessed = pScaler;
-            } else {
-                pScaler->Release();
-            }
-        }
+    // 3. 최종 크기 계산 (회전 90, 270도 적용 시 폭과 높이 교환)
+    UINT finalW = dstW;
+    UINT finalH = dstH;
+    if (opts.rotation == 90 || opts.rotation == 270) {
+        finalW = dstH;
+        finalH = dstW;
     }
 
-    // 3. 회전 및 반전 (FlipRotator)
-    if (opts.rotation != 0 || opts.flipH || opts.flipV) {
-        IWICBitmapFlipRotator* pRotator = nullptr;
-        hr = pFactory->CreateBitmapFlipRotator(&pRotator);
-        if (SUCCEEDED(hr) && pRotator) {
-            WICBitmapTransformOptions xform = WICBitmapTransformRotate0;
-            switch (opts.rotation) {
-            case 90:  xform = WICBitmapTransformRotate90; break;
-            case 180: xform = WICBitmapTransformRotate180; break;
-            case 270: xform = WICBitmapTransformRotate270; break;
-            }
-            if (opts.flipH) xform = (WICBitmapTransformOptions)(xform | WICBitmapTransformFlipHorizontal);
-            if (opts.flipV) xform = (WICBitmapTransformOptions)(xform | WICBitmapTransformFlipVertical);
+    // 4. 변환 실행: 화면 미리보기와 100% 동일한 단일 통합 변환 엔진 호출!
+    bool isOpaqueJpeg = (opts.format == BatchFormat::JPG);
+    HBITMAP hFinal = RenderTransformedBitmap(
+        hRaw, rawW, rawH,
+        finalW, finalH,
+        opts.rotation, opts.flipH, opts.flipV,
+        hasAlpha,
+        /*isCheckerBg=*/ false,
+        /*isOpaqueJpeg=*/ isOpaqueJpeg
+    );
+    DeleteObject(hRaw);
 
-            hr = pRotator->Initialize(pProcessed, xform);
-            if (SUCCEEDED(hr)) {
-                pProcessed->Release();
-                pProcessed = pRotator;
-            } else {
-                pRotator->Release();
-            }
-        }
+    if (!hFinal) {
+        if (pFactory) pFactory->Release();
+        outMsg = L"변환 실패";
+        return false;
     }
 
-    // 4. 출력 디렉토리 및 파일명 계산
+    // 5. 출력 디렉토리 및 파일명 계산
     std::wstring outDir;
     if (opts.sameFolder || opts.customFolder.empty()) {
         wchar_t dirBuf[MAX_PATH];
@@ -1159,8 +1265,9 @@ bool ImageBatchDialog::ProcessSingleItem(const BatchItem& item, const BatchOptio
         outDir = dirBuf;
     } else {
         outDir = opts.customFolder;
-        CreateDirectoryW(outDir.c_str(), nullptr);
     }
+    SHCreateDirectoryExW(nullptr, outDir.c_str(), nullptr);
+    m_lastOutDir = outDir;
 
     std::wstring baseNameOnly = item.fileName;
     LPCWSTR ext = PathFindExtensionW(item.filePath.c_str());
@@ -1200,21 +1307,38 @@ bool ImageBatchDialog::ProcessSingleItem(const BatchItem& item, const BatchOptio
         }
         break;
     }
-    case BatchFormat::JPG: containerFormat = GUID_ContainerFormatJpeg; newExt = L".jpg"; break;
-    case BatchFormat::PNG: containerFormat = GUID_ContainerFormatPng; newExt = L".png"; break;
-    case BatchFormat::WEBP: containerFormat = GUID_ContainerFormatPng; newExt = L".png"; break;
-    case BatchFormat::BMP: containerFormat = GUID_ContainerFormatBmp; newExt = L".bmp"; break;
+    case BatchFormat::JPG:  containerFormat = GUID_ContainerFormatJpeg; newExt = L".jpg"; break;
+    case BatchFormat::PNG:  containerFormat = GUID_ContainerFormatPng;  newExt = L".png"; break;
+    case BatchFormat::BMP:  containerFormat = GUID_ContainerFormatBmp;  newExt = L".bmp"; break;
+    case BatchFormat::TIFF: containerFormat = GUID_ContainerFormatTiff; newExt = L".tif"; break;
     }
 
+    // 동일한 파일명이 이미 존재할 경우 (1), (2), (3)... 형태로 자동 넘버링하여 기존 파일 보호
     std::wstring finalOutPath = outDir + L"\\" + newBaseName + newExt;
-    std::wstring tempSavePath = finalOutPath + L".tmp";
+    if (PathFileExistsW(finalOutPath.c_str())) {
+        int copyIndex = 1;
+        while (true) {
+            std::wstring candidate = outDir + L"\\" + newBaseName + L" (" + std::to_wstring(copyIndex) + L")" + newExt;
+            if (!PathFileExistsW(candidate.c_str())) {
+                finalOutPath = candidate;
+                break;
+            }
+            copyIndex++;
+        }
+    }
+    std::wstring tempSavePath = finalOutPath + L".tmp_" + std::to_wstring(seqIndex) + L"_" + std::to_wstring(GetTickCount64());
 
-    // 5. 인코딩 및 파일 저장
+    // 6. 인코딩 및 파일 저장
+    if (!pFactory) {
+        DeleteObject(hFinal);
+        outMsg = L"WIC 팩토리 오류";
+        return false;
+    }
+
     IWICStream* pStream = nullptr;
-    hr = pFactory->CreateStream(&pStream);
+    HRESULT hr = pFactory->CreateStream(&pStream);
     if (FAILED(hr) || !pStream) {
-        pProcessed->Release();
-        pSource->Release();
+        DeleteObject(hFinal);
         pFactory->Release();
         outMsg = L"스트림 생성 실패";
         return false;
@@ -1222,11 +1346,10 @@ bool ImageBatchDialog::ProcessSingleItem(const BatchItem& item, const BatchOptio
 
     hr = pStream->InitializeFromFilename(tempSavePath.c_str(), GENERIC_WRITE);
     if (FAILED(hr)) {
+        DeleteObject(hFinal);
         pStream->Release();
-        pProcessed->Release();
-        pSource->Release();
         pFactory->Release();
-        outMsg = L"출력 파일 생성 실패 (권한 부족)";
+        outMsg = L"출력 파일 생성 실패(권한 부족)";
         return false;
     }
 
@@ -1252,22 +1375,25 @@ bool ImageBatchDialog::ProcessSingleItem(const BatchItem& item, const BatchOptio
 
                 hr = pFrameEncode->Initialize(pPropBag);
                 if (SUCCEEDED(hr)) {
-                    UINT finalW = 0, finalH = 0;
-                    pProcessed->GetSize(&finalW, &finalH);
                     pFrameEncode->SetSize(finalW, finalH);
 
-                    WICPixelFormatGUID encFmt = (containerFormat == GUID_ContainerFormatPng) ?
-                        GUID_WICPixelFormat32bppBGRA : GUID_WICPixelFormat24bppBGR;
-                    pFrameEncode->SetPixelFormat(&encFmt);
+                    if (containerFormat == GUID_ContainerFormatJpeg) {
+                        WICPixelFormatGUID encFmt = GUID_WICPixelFormat24bppBGR;
+                        pFrameEncode->SetPixelFormat(&encFmt);
 
-                    IWICFormatConverter* pConv = nullptr;
-                    pFactory->CreateFormatConverter(&pConv);
-                    if (pConv) {
-                        pConv->Initialize(pProcessed, encFmt, WICBitmapDitherTypeNone, nullptr, 0.0f, WICBitmapPaletteTypeCustom);
-                        hr = pFrameEncode->WriteSource(pConv, nullptr);
-                        pConv->Release();
+                        UINT stride24 = 0;
+                        auto bgrBuf = ConvertTo24bppWithAlphaBlend(hFinal, finalW, finalH, stride24);
+                        hr = pFrameEncode->WritePixels(finalH, stride24, (UINT)bgrBuf.size(), bgrBuf.data());
                     } else {
-                        hr = pFrameEncode->WriteSource(pProcessed, nullptr);
+                        WICPixelFormatGUID encFmt = GUID_WICPixelFormat32bppBGRA;
+                        pFrameEncode->SetPixelFormat(&encFmt);
+
+                        DIBSECTION dsFinal;
+                        if (GetObjectW(hFinal, sizeof(dsFinal), &dsFinal) && dsFinal.dsBm.bmBits) {
+                            UINT stride32 = finalW * 4;
+                            UINT bufSize32 = stride32 * finalH;
+                            hr = pFrameEncode->WritePixels(finalH, stride32, bufSize32, (BYTE*)dsFinal.dsBm.bmBits);
+                        }
                     }
 
                     if (SUCCEEDED(hr)) {
@@ -1283,14 +1409,28 @@ bool ImageBatchDialog::ProcessSingleItem(const BatchItem& item, const BatchOptio
     }
 
     pStream->Release();
-    pProcessed->Release();
-    pSource->Release();
     pFactory->Release();
+    DeleteObject(hFinal);
 
+    // 7. 원본 파일 안전 교체 및 트랜잭션 반영
     if (SUCCEEDED(hr)) {
-        MoveFileExW(tempSavePath.c_str(), finalOutPath.c_str(), MOVEFILE_REPLACE_EXISTING);
-        outMsg = L"성공";
-        return true;
+        BOOL moved = MoveFileExW(tempSavePath.c_str(), finalOutPath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED);
+        if (!moved) {
+            moved = CopyFileW(tempSavePath.c_str(), finalOutPath.c_str(), FALSE);
+            DeleteFileW(tempSavePath.c_str());
+        }
+        if (moved) {
+            std::wstring savedFileName = PathFindFileNameW(finalOutPath.c_str());
+            outMsg = L"완료 (" + savedFileName + L")";
+            return true;
+        } else {
+            DWORD err = GetLastError();
+            DeleteFileW(tempSavePath.c_str());
+            wchar_t bufErr[64];
+            swprintf_s(bufErr, L"저장 실패(오류 %u)", err);
+            outMsg = bufErr;
+            return false;
+        }
     } else {
         DeleteFileW(tempSavePath.c_str());
         outMsg = L"인코딩 오류";
@@ -1339,7 +1479,7 @@ void ImageBatchDialog::ConversionWorker(bool selectedOnly, BatchOptions opts, st
         int doneCount = (i - startIndex + 1);
         int pct = doneCount * 100 / totalCount;
         PostMessageW(m_hWnd, WM_BATCH_PROGRESS, (WPARAM)pct, (LPARAM)doneCount);
-        PostMessageW(m_hWnd, WM_BATCH_ITEM_DONE, (WPARAM)i, ok ? 1 : 0);
+        PostMessageW(m_hWnd, WM_BATCH_ITEM_DONE, (WPARAM)i, (LPARAM)(new std::wstring(outMsg)));
     }
 
     PostMessageW(m_hWnd, WM_BATCH_ALL_DONE, (WPARAM)successCount, (LPARAM)totalCount);
@@ -1521,13 +1661,29 @@ LRESULT ImageBatchDialog::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
         case IDC_BATCH_RAD_NAME_PREFIX:
         case IDC_BATCH_RAD_NAME_SUFFIX:
         case IDC_BATCH_RAD_NAME_SEQ:
+            UpdateOptionControlsEnableState();
             UpdatePreview();
             break;
 
         case IDC_BATCH_CMB_ROTATE:
+            if (code == CBN_SELCHANGE) {
+                int rotIdx = (int)SendMessageW(m_hCmbRotate, CB_GETCURSEL, 0, 0);
+                if (rotIdx == 4) {
+                    Button_SetCheck(m_hChkFlipH, BST_CHECKED);
+                    Button_SetCheck(m_hChkFlipV, BST_UNCHECKED);
+                } else if (rotIdx == 5) {
+                    Button_SetCheck(m_hChkFlipH, BST_UNCHECKED);
+                    Button_SetCheck(m_hChkFlipV, BST_CHECKED);
+                }
+                UpdateOptionControlsEnableState();
+                UpdatePreview();
+            }
+            break;
+
         case IDC_BATCH_CMB_FORMAT:
         case IDC_BATCH_CMB_AXIS:
             if (code == CBN_SELCHANGE) {
+                UpdateOptionControlsEnableState();
                 UpdatePreview();
             }
             break;
@@ -1568,9 +1724,20 @@ LRESULT ImageBatchDialog::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
 
         case IDC_BATCH_BTN_CLOSE:
         case IDCANCEL:
-            DestroyWindow(hWnd);
+            SendMessageW(hWnd, WM_CLOSE, 0, 0);
             break;
         }
+        return 0;
+    }
+
+    case WM_CLOSE: {
+        if (m_isConverting) {
+            if (MessageBoxW(hWnd, L"현재 변환 작업이 진행 중입니다. 작업을 중단하고 창을 닫으시겠습니까?", L"알림", MB_ICONQUESTION | MB_YESNO) != IDYES) {
+                return 0;
+            }
+            m_isConverting = false;
+        }
+        DestroyWindow(hWnd);
         return 0;
     }
 
@@ -1587,11 +1754,12 @@ LRESULT ImageBatchDialog::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
 
     case WM_BATCH_ITEM_DONE: {
         int idx = (int)wParam;
-        bool ok = (lParam != 0);
-        if (idx >= 0 && idx < (int)m_items.size()) {
-            m_items[idx].status = ok ? L"변환 완료" : L"오류";
+        std::wstring* pMsg = reinterpret_cast<std::wstring*>(lParam);
+        if (idx >= 0 && idx < (int)m_items.size() && pMsg) {
+            m_items[idx].status = *pMsg;
             ListView_SetItemText(m_hListView, idx, 4, (LPWSTR)m_items[idx].status.c_str());
         }
+        delete pMsg;
         return 0;
     }
 
@@ -1604,11 +1772,22 @@ LRESULT ImageBatchDialog::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
         EnableWindow(m_hBtnConvertAll, TRUE);
         SendMessageW(m_hProgressBar, PBM_SETPOS, 100, 0);
 
-        wchar_t buf[256];
-        swprintf_s(buf, L"총 %d 개 중 %d 개 변환 완료!", total, success);
-        SetWindowTextW(m_hLblStatus, buf);
+        // 캐시 무효화 및 메인 뷰어 실시간 동기화
+        ImageEngine::Instance().ClearCache();
+        MainWindow::Instance().ReloadCurrentImage();
 
-        MessageBoxW(hWnd, buf, L"일괄 변환 완료", MB_ICONINFORMATION);
+        wchar_t statusBuf[256];
+        swprintf_s(statusBuf, L"총 %d 개 중 %d 개 변환 완료!", total, success);
+        SetWindowTextW(m_hLblStatus, statusBuf);
+
+        wchar_t buf[512];
+        swprintf_s(buf, L"총 %d 개 중 %d 개 이미지 변환을 성공적으로 완료했습니다.\n\n저장 위치:\n%s\n\n변환된 결과 폴더를 탐색기에서 지금 여시겠습니까?", total, success, m_lastOutDir.c_str());
+
+        if (MessageBoxW(hWnd, buf, L"일괄 변환 완료", MB_ICONINFORMATION | MB_YESNO) == IDYES) {
+            if (!m_lastOutDir.empty()) {
+                ShellExecuteW(nullptr, L"explore", m_lastOutDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            }
+        }
         return 0;
     }
 

@@ -34,8 +34,8 @@ enum class BatchFormat {
     Original = 0,
     JPG = 1,
     PNG = 2,
-    WEBP = 3,
-    BMP = 4
+    BMP = 3,
+    TIFF = 4
 };
 
 struct BatchOptions {
@@ -85,6 +85,7 @@ private:
     void ClearList();
 
     void ReadOptionsFromUI();
+    void UpdateOptionControlsEnableState();
     void UpdatePreview();
     void RenderPreview(HDC hdc);
     void RenderSinglePreview(HDC hdc, const RECT& rc, const wchar_t* title, HBITMAP hBmp, const std::wstring& subInfo);
@@ -161,4 +162,5 @@ private:
 
     std::atomic<bool> m_isConverting{ false };
     std::thread m_workerThread;
+    std::wstring m_lastOutDir;
 };
