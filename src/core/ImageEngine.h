@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Common.h"
+#include "FileList.h"
 
 struct ImageFrame {
     HBITMAP hBitmap = nullptr;
@@ -40,11 +41,23 @@ public:
     bool Initialize();
     void Shutdown();
 
-    // 동기식 디코딩 (캐시 우선 확인)
+    // 동기식 디코딩 (일반 파일)
     std::shared_ptr<LoadedImage> LoadImageFile(const std::wstring& path);
 
-    // 비동기 앞뒤 프리페칭 요청
+    // 동기식 디코딩 (FileItem 추상화: 디스크 파일 또는 ZIP 내부 이미지)
+    std::shared_ptr<LoadedImage> LoadItem(const FileItem& item);
+
+    // ZIP 내부 엔트리 디코딩
+    std::shared_ptr<LoadedImage> LoadFromZip(const std::wstring& zipPath, int entryIndex, const std::wstring& innerName, ULONGLONG uncompSize = 0);
+
+    // 메모리 버퍼로부터 WIC 디코딩
+    std::shared_ptr<LoadedImage> DecodeMemory(const void* pData, size_t size, const std::wstring& displayPath);
+
+    // 비동기 앞뒤 프리페칭 요청 (일반 파일 경로)
     void RequestPrefetch(const std::vector<std::wstring>& paths);
+
+    // 비동기 앞뒤 프리페칭 요청 (FileItem 목록)
+    void RequestPrefetchItems(const std::vector<FileItem>& items);
 
     // 캐시 정리
     void ClearCache();
@@ -64,8 +77,14 @@ private:
     ImageEngine();
     ~ImageEngine();
 
-    // WIC를 통한 실제 디코딩
+    // WIC를 통한 파일 디코딩
     std::shared_ptr<LoadedImage> DecodeFileInternal(const std::wstring& path);
+
+    // WIC를 통한 메모리 디코딩
+    std::shared_ptr<LoadedImage> DecodeMemoryInternal(const void* pData, size_t size, const std::wstring& displayPath);
+
+    // IWICBitmapDecoder 공통 프레임 디코더
+    std::shared_ptr<LoadedImage> DecodeDecoderInternal(IWICBitmapDecoder* pDecoder, const std::wstring& displayPath, ULONGLONG fileSize);
 
     // 백그라운드 프리페치 스레드 루프
     void PrefetchWorkerLoop();
@@ -81,13 +100,12 @@ private:
     std::mutex m_cacheLock;
     std::unordered_map<std::wstring, std::shared_ptr<LoadedImage>> m_cache;
     std::vector<std::wstring> m_lruKeys;
-    const size_t MAX_CACHE_COUNT = 8;
+    const size_t MAX_CACHE_COUNT = 16; // 2페이지 만화 모드를 위해 캐시 개수 16개로 상향
 
     // 프리페치 큐 & 스레드
     std::mutex m_queueLock;
-    std::vector<std::wstring> m_prefetchQueue;
+    std::vector<FileItem> m_prefetchItemQueue;
     std::thread m_prefetchThread;
     std::atomic<bool> m_stopThread{false};
     HANDLE m_hQueueEvent = nullptr;
 };
-

@@ -37,6 +37,15 @@
 #define IDM_EXIT                        251
 #define IDM_IMAGE_EDIT                  260
 
+// Comic View Commands
+#define IDM_COMIC_TWO_PAGE              270
+#define IDM_COMIC_RTL                   271
+#define IDM_COMIC_LTR                   272
+#define IDM_COMIC_COVER                 273
+#define IDM_COMIC_OPEN_FILE             274
+#define IDM_COMIC_OPEN_FOLDER           275
+#define IDM_COMIC_SPLIT_WIDE            276
+
 // Exif Dialog Controls
 #define IDD_EXIF_DIALOG                 300
 #define IDC_EXIF_LIST                   301

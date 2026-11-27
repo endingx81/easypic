@@ -1,6 +1,7 @@
 #include "ImageEngine.h"
 #include "FileList.h"
 #include "CustomImageDecoders.h"
+#include "miniz.h"
 
 ImageEngine& ImageEngine::Instance() {
     static ImageEngine instance;
@@ -65,7 +66,6 @@ std::shared_ptr<LoadedImage> ImageEngine::LoadImageFile(const std::wstring& path
         std::lock_guard<std::mutex> lock(m_cacheLock);
         auto it = m_cache.find(path);
         if (it != m_cache.end()) {
-            // LRU 업데이트
             auto pos = std::find(m_lruKeys.begin(), m_lruKeys.end(), path);
             if (pos != m_lruKeys.end()) {
                 m_lruKeys.erase(pos);
@@ -91,11 +91,94 @@ std::shared_ptr<LoadedImage> ImageEngine::LoadImageFile(const std::wstring& path
     return img;
 }
 
+std::shared_ptr<LoadedImage> ImageEngine::LoadItem(const FileItem& item) {
+    if (item.isFromArchive) {
+        return LoadFromZip(item.filePath, item.archiveEntryIndex, item.displayName, item.fileSize);
+    } else {
+        return LoadImageFile(item.filePath);
+    }
+}
+
+std::shared_ptr<LoadedImage> ImageEngine::LoadFromZip(const std::wstring& zipPath, int entryIndex, const std::wstring& innerName, ULONGLONG uncompSize) {
+    std::wstring cacheKey = zipPath + L"#" + std::to_wstring(entryIndex);
+
+    // 1. 캐시 조회
+    {
+        std::lock_guard<std::mutex> lock(m_cacheLock);
+        auto it = m_cache.find(cacheKey);
+        if (it != m_cache.end()) {
+            auto pos = std::find(m_lruKeys.begin(), m_lruKeys.end(), cacheKey);
+            if (pos != m_lruKeys.end()) {
+                m_lruKeys.erase(pos);
+            }
+            m_lruKeys.push_back(cacheKey);
+            return it->second;
+        }
+    }
+
+    // 2. ZIP 엔트리 메모리 압축 해제
+    int len = WideCharToMultiByte(CP_UTF8, 0, zipPath.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (len <= 0) return nullptr;
+    std::string utf8Path(len, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, zipPath.c_str(), -1, &utf8Path[0], len, nullptr, nullptr);
+
+    mz_zip_archive zip = { 0 };
+    if (!mz_zip_reader_init_file(&zip, utf8Path.c_str(), 0)) {
+        return nullptr;
+    }
+
+    size_t extractedSize = 0;
+    void* pBuf = mz_zip_reader_extract_to_heap(&zip, (mz_uint)entryIndex, &extractedSize, 0);
+    mz_zip_reader_end(&zip);
+
+    if (!pBuf || extractedSize == 0) {
+        return nullptr;
+    }
+
+    // 3. 메모리 버퍼 디코딩
+    std::wstring displayPath = zipPath + L"|" + innerName;
+    auto img = DecodeMemoryInternal(pBuf, extractedSize, displayPath);
+    mz_free(pBuf);
+
+    if (img) {
+        if (img->fileSize == 0 && uncompSize > 0) {
+            img->fileSize = uncompSize;
+        }
+        std::lock_guard<std::mutex> lock(m_cacheLock);
+        if (m_lruKeys.size() >= MAX_CACHE_COUNT) {
+            std::wstring oldest = m_lruKeys.front();
+            m_lruKeys.erase(m_lruKeys.begin());
+            m_cache.erase(oldest);
+        }
+        m_cache[cacheKey] = img;
+        m_lruKeys.push_back(cacheKey);
+    }
+
+    return img;
+}
+
+std::shared_ptr<LoadedImage> ImageEngine::DecodeMemory(const void* pData, size_t size, const std::wstring& displayPath) {
+    return DecodeMemoryInternal(pData, size, displayPath);
+}
+
 void ImageEngine::RequestPrefetch(const std::vector<std::wstring>& paths) {
     if (paths.empty()) return;
+    std::vector<FileItem> items;
+    items.reserve(paths.size());
+    for (const auto& p : paths) {
+        FileItem item;
+        item.isFromArchive = false;
+        item.filePath = p;
+        items.push_back(item);
+    }
+    RequestPrefetchItems(items);
+}
+
+void ImageEngine::RequestPrefetchItems(const std::vector<FileItem>& items) {
+    if (items.empty()) return;
     {
         std::lock_guard<std::mutex> lock(m_queueLock);
-        m_prefetchQueue = paths;
+        m_prefetchItemQueue = items;
     }
     if (m_hQueueEvent) {
         SetEvent(m_hQueueEvent);
@@ -110,35 +193,60 @@ void ImageEngine::PrefetchWorkerLoop() {
         WaitForSingleObject(m_hQueueEvent, 200);
         if (m_stopThread) break;
 
-        std::vector<std::wstring> localQueue;
+        std::vector<FileItem> localQueue;
         {
             std::lock_guard<std::mutex> lock(m_queueLock);
-            localQueue = m_prefetchQueue;
-            m_prefetchQueue.clear();
+            localQueue = m_prefetchItemQueue;
+            m_prefetchItemQueue.clear();
         }
 
-        for (const auto& path : localQueue) {
+        for (const auto& item : localQueue) {
             if (m_stopThread) break;
+
+            std::wstring cacheKey = item.isFromArchive ?
+                (item.filePath + L"#" + std::to_wstring(item.archiveEntryIndex)) : item.filePath;
 
             // 이미 캐시에 있는지 확인
             {
                 std::lock_guard<std::mutex> lock(m_cacheLock);
-                if (m_cache.find(path) != m_cache.end()) {
+                if (m_cache.find(cacheKey) != m_cache.end()) {
                     continue;
                 }
             }
 
-            auto img = DecodeFileInternal(path);
+            std::shared_ptr<LoadedImage> img = nullptr;
+            if (item.isFromArchive) {
+                // ZIP 디코딩
+                int len = WideCharToMultiByte(CP_UTF8, 0, item.filePath.c_str(), -1, nullptr, 0, nullptr, nullptr);
+                if (len > 0) {
+                    std::string utf8Path(len, '\0');
+                    WideCharToMultiByte(CP_UTF8, 0, item.filePath.c_str(), -1, &utf8Path[0], len, nullptr, nullptr);
+                    mz_zip_archive zip = { 0 };
+                    if (mz_zip_reader_init_file(&zip, utf8Path.c_str(), 0)) {
+                        size_t extractedSize = 0;
+                        void* pBuf = mz_zip_reader_extract_to_heap(&zip, (mz_uint)item.archiveEntryIndex, &extractedSize, 0);
+                        mz_zip_reader_end(&zip);
+                        if (pBuf && extractedSize > 0) {
+                            std::wstring displayPath = item.filePath + L"|" + item.displayName;
+                            img = DecodeMemoryInternal(pBuf, extractedSize, displayPath);
+                            mz_free(pBuf);
+                        }
+                    }
+                }
+            } else {
+                img = DecodeFileInternal(item.filePath);
+            }
+
             if (img && !m_stopThread) {
                 std::lock_guard<std::mutex> lock(m_cacheLock);
-                if (m_cache.find(path) == m_cache.end()) {
+                if (m_cache.find(cacheKey) == m_cache.end()) {
                     if (m_lruKeys.size() >= MAX_CACHE_COUNT) {
                         std::wstring oldest = m_lruKeys.front();
                         m_lruKeys.erase(m_lruKeys.begin());
                         m_cache.erase(oldest);
                     }
-                    m_cache[path] = img;
-                    m_lruKeys.push_back(path);
+                    m_cache[cacheKey] = img;
+                    m_lruKeys.push_back(cacheKey);
                 }
             }
         }
@@ -244,7 +352,6 @@ static HBITMAP CreateHBITMAPFromWIC(IWICImagingFactory* pFactory, IWICBitmapSour
     return hBitmap;
 }
 
-// WIC FlipRotator 버그를 원천 회피하는 고속 안전 픽셀 회전 엔진 (0.005초 내 완료)
 static HBITMAP ApplyOrientationDirect(HBITMAP hSrc, UINT srcW, UINT srcH, int orientation, UINT& outW, UINT& outH) {
     if (!hSrc || orientation <= 1) {
         outW = srcW;
@@ -311,7 +418,7 @@ static HBITMAP ApplyOrientationDirect(HBITMAP hSrc, UINT srcW, UINT srcH, int or
                 dx = y;
                 dy = x;
                 break;
-            case 6: // 90 CW (Galaxy 세로 사진 등)
+            case 6: // 90 CW
                 dx = srcH - 1 - y;
                 dy = x;
                 break;
@@ -335,20 +442,116 @@ static HBITMAP ApplyOrientationDirect(HBITMAP hSrc, UINT srcW, UINT srcH, int or
     return hDst;
 }
 
-std::shared_ptr<LoadedImage> ImageEngine::DecodeFileInternal(const std::wstring& path) {
-    std::lock_guard<std::mutex> lock(m_decodeLock);
-    LogDebug(L"[ImageEngine::DecodeFileInternal] enter: %s", path.c_str());
-    if (path.empty()) return nullptr;
+std::shared_ptr<LoadedImage> ImageEngine::DecodeDecoderInternal(IWICBitmapDecoder* pDecoder, const std::wstring& displayPath, ULONGLONG fileSize) {
+    if (!pDecoder) return nullptr;
 
-    // 1. 동영상 및 미디어 파일 멈춤 원천 차단 (0ms 방어)
-    if (FileList::IsMediaOrVideoExtension(path)) {
-        LogDebug(L"[ImageEngine::DecodeFileInternal] Video skipped");
+    UINT frameCount = 0;
+    pDecoder->GetFrameCount(&frameCount);
+    if (frameCount == 0) {
         return nullptr;
     }
 
-    // 2. TGA, PSD, HDR, DDS, PCX, PNM 등 WIC 비표준 고성능 포맷 자체 디코딩
+    auto loaded = std::make_shared<LoadedImage>();
+    loaded->filePath = displayPath;
+    loaded->fileSize = fileSize;
+
+    // 파일 확장자 구하기
+    LPCWSTR ext = PathFindExtensionW(displayPath.c_str());
+    if (ext) {
+        loaded->fileType = ext;
+        std::transform(loaded->fileType.begin(), loaded->fileType.end(), loaded->fileType.begin(), ::towupper);
+    }
+
+    bool isIco = (loaded->fileType == L".ICO" || loaded->fileType == L".CUR");
+    UINT maxFramesToLoad = (frameCount > 1) ? std::min(frameCount, 300u) : 1u;
+    loaded->isAnimated = (frameCount > 1) && !isIco;
+    loaded->isIconMultiFrame = isIco && (frameCount > 1);
+
+    for (UINT i = 0; i < maxFramesToLoad; ++i) {
+        IWICBitmapFrameDecode* pFrame = nullptr;
+        HRESULT hr = pDecoder->GetFrame(i, &pFrame);
+        if (FAILED(hr) || !pFrame) continue;
+
+        UINT w = 0, h = 0;
+        pFrame->GetSize(&w, &h);
+        if (w == 0 || h == 0) {
+            pFrame->Release();
+            continue;
+        }
+
+        if (i == 0) {
+            loaded->totalWidth = w;
+            loaded->totalHeight = h;
+
+            // EXIF Orientation 확인
+            IWICMetadataQueryReader* pQueryReader = nullptr;
+            if (SUCCEEDED(pFrame->GetMetadataQueryReader(&pQueryReader)) && pQueryReader) {
+                PROPVARIANT pv;
+                PropVariantInit(&pv);
+                if (SUCCEEDED(pQueryReader->GetMetadataByName(L"/app1/ifd/{ushort=274}", &pv))) {
+                    if (pv.vt == VT_UI2) {
+                        loaded->orientation = pv.uiVal;
+                    }
+                    PropVariantClear(&pv);
+                }
+                pQueryReader->Release();
+            }
+        }
+
+        bool frameHasAlpha = false;
+        HBITMAP hBmp = CreateHBITMAPFromWIC(m_pWICFactory, pFrame, w, h, frameHasAlpha);
+
+        // EXIF 자동 회전 적용
+        if (m_autoRotate && hBmp && i == 0 && loaded->orientation > 1) {
+            hBmp = ApplyOrientationDirect(hBmp, w, h, loaded->orientation, w, h);
+            loaded->totalWidth = w;
+            loaded->totalHeight = h;
+        }
+
+        if (hBmp) {
+            ImageFrame f;
+            f.hBitmap = hBmp;
+            f.width = w;
+            f.height = h;
+            f.hasAlpha = frameHasAlpha;
+
+            // 프레임 딜레이
+            f.delayMs = 100;
+            IWICMetadataQueryReader* pFrameQuery = nullptr;
+            if (SUCCEEDED(pFrame->GetMetadataQueryReader(&pFrameQuery)) && pFrameQuery) {
+                PROPVARIANT pvDelay;
+                PropVariantInit(&pvDelay);
+                if (SUCCEEDED(pFrameQuery->GetMetadataByName(L"/grctlext/Delay", &pvDelay))) {
+                    if (pvDelay.vt == VT_UI2 && pvDelay.uiVal > 0) {
+                        f.delayMs = pvDelay.uiVal * 10;
+                    }
+                    PropVariantClear(&pvDelay);
+                }
+                pFrameQuery->Release();
+            }
+
+            loaded->frames.push_back(f);
+        }
+
+        pFrame->Release();
+    }
+
+    if (loaded->frames.empty()) {
+        return nullptr;
+    }
+
+    return loaded;
+}
+
+std::shared_ptr<LoadedImage> ImageEngine::DecodeFileInternal(const std::wstring& path) {
+    std::lock_guard<std::mutex> lock(m_decodeLock);
+    if (path.empty()) return nullptr;
+
+    if (FileList::IsMediaOrVideoExtension(path)) {
+        return nullptr;
+    }
+
     if (CustomImageDecoders::IsCustomFormat(path)) {
-        LogDebug(L"[ImageEngine::DecodeFileInternal] Custom format");
         UINT custW = 0, custH = 0;
         HBITMAP hCustBmp = CustomImageDecoders::Decode(path, custW, custH);
         if (hCustBmp) {
@@ -384,11 +587,9 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeFileInternal(const std::wstring&
     }
 
     if (!m_pWICFactory) {
-        LogDebug(L"[ImageEngine::DecodeFileInternal] m_pWICFactory is null!");
         return nullptr;
     }
 
-    LogDebug(L"[ImageEngine::DecodeFileInternal] CreateDecoderFromFilename calling...");
     IWICBitmapDecoder* pDecoder = nullptr;
     HRESULT hr = m_pWICFactory->CreateDecoderFromFilename(
         path.c_str(),
@@ -397,7 +598,7 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeFileInternal(const std::wstring&
         WICDecodeMetadataCacheOnDemand,
         &pDecoder
     );
-    LogDebug(L"[ImageEngine::DecodeFileInternal] CreateDecoderFromFilename returned hr=0x%08X", hr);
+
     if (FAILED(hr) || !pDecoder) {
         UINT custW = 0, custH = 0;
         HBITMAP hCustBmp = CustomImageDecoders::Decode(path, custW, custH);
@@ -419,128 +620,49 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeFileInternal(const std::wstring&
         return nullptr;
     }
 
-    UINT frameCount = 0;
-    pDecoder->GetFrameCount(&frameCount);
-    if (frameCount == 0) {
-        pDecoder->Release();
-        return nullptr;
-    }
-
-    auto loaded = std::make_shared<LoadedImage>();
-    loaded->filePath = path;
-
-    // 파일 크기 구하기
+    ULONGLONG fileSize = 0;
     WIN32_FILE_ATTRIBUTE_DATA fad;
     if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fad)) {
         LARGE_INTEGER li;
         li.LowPart = fad.nFileSizeLow;
         li.HighPart = fad.nFileSizeHigh;
-        loaded->fileSize = li.QuadPart;
+        fileSize = li.QuadPart;
     }
 
-    // 파일 확장자 구하기
-    LPCWSTR ext = PathFindExtensionW(path.c_str());
-    if (ext) {
-        loaded->fileType = ext;
-        std::transform(loaded->fileType.begin(), loaded->fileType.end(), loaded->fileType.begin(), ::towupper);
-    }
-
-    // 프레임 디코딩
-    // GIF 등 멀티프레임 애니메이션 처리 (단, 프레임이 너무 많을 경우 최대 300프레임 제한)
-    bool isIco = (loaded->fileType == L".ICO" || loaded->fileType == L".CUR");
-    UINT maxFramesToLoad = (frameCount > 1) ? std::min(frameCount, 300u) : 1u;
-    loaded->isAnimated = (frameCount > 1) && !isIco;
-    loaded->isIconMultiFrame = isIco && (frameCount > 1);
-
-    for (UINT i = 0; i < maxFramesToLoad; ++i) {
-        IWICBitmapFrameDecode* pFrame = nullptr;
-        hr = pDecoder->GetFrame(i, &pFrame);
-        if (FAILED(hr) || !pFrame) continue;
-
-        UINT w = 0, h = 0;
-        pFrame->GetSize(&w, &h);
-        if (w == 0 || h == 0) {
-            pFrame->Release();
-            continue;
-        }
-
-        if (i == 0) {
-            loaded->totalWidth = w;
-            loaded->totalHeight = h;
-
-            // EXIF Orientation 확인
-            IWICMetadataQueryReader* pQueryReader = nullptr;
-            if (SUCCEEDED(pFrame->GetMetadataQueryReader(&pQueryReader)) && pQueryReader) {
-                PROPVARIANT pv;
-                PropVariantInit(&pv);
-                if (SUCCEEDED(pQueryReader->GetMetadataByName(L"/app1/ifd/{ushort=274}", &pv))) {
-                    if (pv.vt == VT_UI2) {
-                        loaded->orientation = pv.uiVal;
-                    }
-                    PropVariantClear(&pv);
-                }
-                pQueryReader->Release();
-            }
-        }
-
-        LogDebug(L"[ImageEngine::DecodeFileInternal] Frame[%u] size: %u x %u, orientation: %d", i, w, h, loaded->orientation);
-
-        // 1. WIC를 통해 원본 프레임을 32bpp DIBSection으로 초고속 디코딩 (0ms)
-        bool frameHasAlpha = false;
-        HBITMAP hBmp = CreateHBITMAPFromWIC(m_pWICFactory, pFrame, w, h, frameHasAlpha);
-        LogDebug(L"[ImageEngine::DecodeFileInternal] CreateHBITMAPFromWIC returned hBmp=%p, hasAlpha=%d", hBmp, frameHasAlpha);
-
-        // 2. EXIF 자동 회전 적용 (옵션 활성화 및 Orientation > 1인 경우 안전한 순수 RAM 메모리 전치 연산)
-        if (m_autoRotate && hBmp && i == 0 && loaded->orientation > 1) {
-            LogDebug(L"[ImageEngine::DecodeFileInternal] Applying fast memory rotation for orientation %d...", loaded->orientation);
-            hBmp = ApplyOrientationDirect(hBmp, w, h, loaded->orientation, w, h);
-            loaded->totalWidth = w;
-            loaded->totalHeight = h;
-            LogDebug(L"[ImageEngine::DecodeFileInternal] Memory rotation done! new size: %u x %u", w, h);
-        }
-
-        if (hBmp) {
-            ImageFrame f;
-            f.hBitmap = hBmp;
-            f.width = w;
-            f.height = h;
-            f.hasAlpha = frameHasAlpha;
-
-            // 프레임 딜레이 (애니메이션 GIF)
-            f.delayMs = 100;
-            IWICMetadataQueryReader* pFrameQuery = nullptr;
-            if (SUCCEEDED(pFrame->GetMetadataQueryReader(&pFrameQuery)) && pFrameQuery) {
-                PROPVARIANT pvDelay;
-                PropVariantInit(&pvDelay);
-                if (SUCCEEDED(pFrameQuery->GetMetadataByName(L"/grctlext/Delay", &pvDelay))) {
-                    if (pvDelay.vt == VT_UI2 && pvDelay.uiVal > 0) {
-                        f.delayMs = pvDelay.uiVal * 10;
-                    }
-                    PropVariantClear(&pvDelay);
-                }
-                pFrameQuery->Release();
-            }
-
-            loaded->frames.push_back(f);
-        }
-
-        pFrame->Release();
-    }
-
+    auto loaded = DecodeDecoderInternal(pDecoder, path, fileSize);
     pDecoder->Release();
+    return loaded;
+}
 
-    if (loaded->frames.empty()) {
+std::shared_ptr<LoadedImage> ImageEngine::DecodeMemoryInternal(const void* pData, size_t size, const std::wstring& displayPath) {
+    std::lock_guard<std::mutex> lock(m_decodeLock);
+    if (!pData || size == 0 || !m_pWICFactory) return nullptr;
+
+    IWICStream* pStream = nullptr;
+    HRESULT hr = m_pWICFactory->CreateStream(&pStream);
+    if (FAILED(hr) || !pStream) return nullptr;
+
+    hr = pStream->InitializeFromMemory((BYTE*)pData, (DWORD)size);
+    if (FAILED(hr)) {
+        pStream->Release();
         return nullptr;
     }
 
-    // 멀티 해상도 아이콘인 경우 큰 해상도부터 내림차순 정렬
-    if (loaded->isIconMultiFrame && loaded->frames.size() > 1) {
-        std::sort(loaded->frames.begin(), loaded->frames.end(), [](const ImageFrame& a, const ImageFrame& b) {
-            return (a.width * a.height) > (b.width * b.height);
-        });
-        loaded->totalWidth = loaded->frames[0].width;
-        loaded->totalHeight = loaded->frames[0].height;
+    IWICBitmapDecoder* pDecoder = nullptr;
+    hr = m_pWICFactory->CreateDecoderFromStream(
+        pStream,
+        nullptr,
+        WICDecodeMetadataCacheOnDemand,
+        &pDecoder
+    );
+
+    if (FAILED(hr) || !pDecoder) {
+        pStream->Release();
+        return nullptr;
     }
 
+    auto loaded = DecodeDecoderInternal(pDecoder, displayPath, (ULONGLONG)size);
+    pDecoder->Release();
+    pStream->Release();
     return loaded;
 }

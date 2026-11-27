@@ -101,6 +101,27 @@ private:
     WINDOWPLACEMENT m_prevPlacement = { sizeof(WINDOWPLACEMENT) };
     DWORD m_prevStyle = 0;
 
+    // 만화책 / 2페이지 양면 보기 모드
+    bool m_comicTwoPage = false;
+    bool m_comicRTL = true;        // 우 ➡️ 좌 읽기 (만화책 표준)
+    bool m_comicCoverFirst = true; // 첫 장(표지) 1장 단독 보기
+    bool m_comicSplitWide = true;  // 와이드(2페이지 합본) 가로 이미지 가운데 분할 표시
+    std::shared_ptr<LoadedImage> m_secondImage;
+    int m_secondIndex = -1;
+
+    bool IsCurrentWideImage() const;
+    void OpenFileDialog();
+    void OpenFolderDialog();
+
+    void GetVisibleIndices(int& outIdx1, int& outIdx2) const;
+    void ToggleComicTwoPage();
+    void SetComicRTL(bool rtl);
+    void SetComicCoverFirst(bool coverFirst);
+    void ToggleComicSplitWide();
+    void RenderTwoPageSpread(HDC hdcMem, const RECT& rcClient);
+    void RenderWideSplitSpread(HDC hdcMem, const RECT& rcClient);
+    void UpdateTitleBar();
+
     // GIF 애니메이션 타이머
     UINT_PTR m_animTimerId = 0;
 

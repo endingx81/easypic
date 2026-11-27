@@ -101,22 +101,192 @@ void MainWindow::OpenFile(const std::wstring& filePath) {
     LogDebug(L"[MainWindow::OpenFile] start: %s", filePath.c_str());
     if (filePath.empty()) return;
 
-    if (m_fileList.ScanDirectory(filePath)) {
-        LogDebug(L"[MainWindow::OpenFile] ScanDirectory OK, total=%d, currentIdx=%d", 
+    if (m_fileList.Scan(filePath)) {
+        LogDebug(L"[MainWindow::OpenFile] Scan OK, total=%d, currentIdx=%d", 
             (int)m_fileList.GetCount(), m_fileList.GetCurrentIndex());
+
+        // 압축 파일(.zip, .cbz)을 열면 자동으로 2페이지 만화보기 모드 활성화
+        if (m_fileList.IsArchiveMode()) {
+            m_comicTwoPage = true;
+        }
+
         LoadCurrentFile();
     } else {
-        LogDebug(L"[MainWindow::OpenFile] ScanDirectory FAILED!");
+        LogDebug(L"[MainWindow::OpenFile] Scan FAILED!");
     }
 }
 
+bool MainWindow::IsCurrentWideImage() const {
+    if (!m_currentImage || m_currentImage->frames.empty()) return false;
+    const auto& f = m_currentImage->frames[m_currentImage->currentFrame];
+    // 가로가 세로보다 15% 이상 넓은 경우 와이드 2페이지 합본으로 판별
+    return (f.width > 0 && f.height > 0 && f.width > (UINT)(f.height * 1.15f));
+}
+
+void MainWindow::OpenFileDialog() {
+    wchar_t szFile[MAX_PATH] = { 0 };
+    OPENFILENAMEW ofn = { sizeof(OPENFILENAMEW) };
+    ofn.hwndOwner = m_hWnd;
+    ofn.lpstrFilter = L"모든 만화 및 이미지 파일 (*.zip;*.cbz;*.jpg;*.png;*.webp;...)\0*.zip;*.cbz;*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif;*.tiff;*.tif\0압축 파일 (*.zip;*.cbz)\0*.zip;*.cbz\0모든 파일 (*.*)\0*.*\0";
+    ofn.lpstrFile = szFile;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    if (GetOpenFileNameW(&ofn)) {
+        OpenFile(szFile);
+    }
+}
+
+void MainWindow::OpenFolderDialog() {
+    IFileDialog* pfd = nullptr;
+    HRESULT hr = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pfd));
+    if (SUCCEEDED(hr) && pfd) {
+        DWORD dwOptions;
+        if (SUCCEEDED(pfd->GetOptions(&dwOptions))) {
+            pfd->SetOptions(dwOptions | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+        }
+        pfd->SetTitle(L"만화 이미지가 포함된 폴더를 선택하세요");
+        if (SUCCEEDED(pfd->Show(m_hWnd))) {
+            IShellItem* psi = nullptr;
+            if (SUCCEEDED(pfd->GetResult(&psi)) && psi) {
+                LPWSTR pszPath = nullptr;
+                if (SUCCEEDED(psi->GetDisplayName(SIGDN_FILESYSPATH, &pszPath)) && pszPath) {
+                    m_comicTwoPage = true;
+                    OpenFile(pszPath);
+                    CoTaskMemFree(pszPath);
+                }
+                psi->Release();
+            }
+        }
+        pfd->Release();
+    }
+}
+
+void MainWindow::GetVisibleIndices(int& outIdx1, int& outIdx2) const {
+    int cur = m_fileList.GetCurrentIndex();
+    int count = (int)m_fileList.GetCount();
+    if (count <= 0 || cur < 0) {
+        outIdx1 = -1;
+        outIdx2 = -1;
+        return;
+    }
+
+    if (!m_comicTwoPage || count == 1) {
+        outIdx1 = cur;
+        outIdx2 = -1;
+        return;
+    }
+
+    // 현재 이미지가 와이드(가로 > 세로)이고 자동 분할이 켜져 있다면, 1장에 2페이지가 있으므로 단독 로드
+    if (m_comicSplitWide && IsCurrentWideImage()) {
+        outIdx1 = cur;
+        outIdx2 = -1;
+        return;
+    }
+
+    // 첫 장(표지) 단독 1장 보기 옵션
+    if (m_comicCoverFirst) {
+        if (cur == 0) {
+            outIdx1 = 0;
+            outIdx2 = -1;
+            return;
+        }
+
+        // 1번부터 2장씩 쌍 (1-2, 3-4, 5-6...)
+        int pairStart = ((cur - 1) / 2) * 2 + 1;
+        outIdx1 = pairStart;
+        outIdx2 = (pairStart + 1 < count) ? (pairStart + 1) : -1;
+    } else {
+        // 0번부터 2장씩 쌍 (0-1, 2-3, 4-5...)
+        int pairStart = (cur / 2) * 2;
+        outIdx1 = pairStart;
+        outIdx2 = (pairStart + 1 < count) ? (pairStart + 1) : -1;
+    }
+}
+
+void MainWindow::ToggleComicTwoPage() {
+    m_comicTwoPage = !m_comicTwoPage;
+    LoadCurrentFile();
+}
+
+void MainWindow::SetComicRTL(bool rtl) {
+    if (m_comicRTL != rtl) {
+        m_comicRTL = rtl;
+        UpdateTitleBar();
+        InvalidateRect(m_hWnd, nullptr, FALSE);
+    }
+}
+
+void MainWindow::SetComicCoverFirst(bool coverFirst) {
+    if (m_comicCoverFirst != coverFirst) {
+        m_comicCoverFirst = coverFirst;
+        LoadCurrentFile();
+    }
+}
+
+void MainWindow::ToggleComicSplitWide() {
+    m_comicSplitWide = !m_comicSplitWide;
+    LoadCurrentFile();
+}
+
 void MainWindow::NavigateNext() {
-    m_fileList.GetNextPath();
+    int count = (int)m_fileList.GetCount();
+    if (count <= 0) return;
+
+    if (m_comicTwoPage) {
+        int cur = m_fileList.GetCurrentIndex();
+        int step = (m_comicSplitWide && IsCurrentWideImage()) ? 1 : 2;
+
+        int nextIdx = cur;
+        if (m_comicCoverFirst && cur == 0) {
+            nextIdx = (count > 1) ? 1 : 0;
+        } else if (step == 1) {
+            nextIdx = (cur + 1) % count;
+        } else {
+            int pairStart = m_comicCoverFirst ? (((cur - 1) / 2) * 2 + 1) : ((cur / 2) * 2);
+            nextIdx = pairStart + 2;
+            if (nextIdx >= count) {
+                nextIdx = 0; // 처음으로 루프
+            }
+        }
+        m_fileList.SetCurrentIndex(nextIdx);
+    } else {
+        m_fileList.GetNextPath();
+    }
     LoadCurrentFile();
 }
 
 void MainWindow::NavigatePrev() {
-    m_fileList.GetPrevPath();
+    int count = (int)m_fileList.GetCount();
+    if (count <= 0) return;
+
+    if (m_comicTwoPage) {
+        int cur = m_fileList.GetCurrentIndex();
+        int step = (m_comicSplitWide && IsCurrentWideImage()) ? 1 : 2;
+
+        int prevIdx = cur;
+        if (m_comicCoverFirst && (cur == 1 || cur == 2)) {
+            prevIdx = 0; // 표지로 이동
+        } else if (step == 1) {
+            prevIdx = (cur - 1 + count) % count;
+        } else if (cur == 0) {
+            // 마지막 쌍으로 이동
+            if (m_comicCoverFirst) {
+                int lastPairStart = ((count - 2) / 2) * 2 + 1;
+                prevIdx = (lastPairStart > 0) ? lastPairStart : 0;
+            } else {
+                prevIdx = ((count - 1) / 2) * 2;
+            }
+        } else {
+            int pairStart = m_comicCoverFirst ? (((cur - 1) / 2) * 2 + 1) : ((cur / 2) * 2);
+            prevIdx = pairStart - 2;
+            if (prevIdx < 0) {
+                prevIdx = 0;
+            }
+        }
+        m_fileList.SetCurrentIndex(prevIdx);
+    } else {
+        m_fileList.GetPrevPath();
+    }
     LoadCurrentFile();
 }
 
@@ -127,62 +297,122 @@ void MainWindow::ReloadCurrentImage() {
     }
 }
 
+void MainWindow::UpdateTitleBar() {
+    int cur = m_fileList.GetCurrentIndex();
+    int count = (int)m_fileList.GetCount();
+    if (count <= 0) {
+        SetWindowTextW(m_hWnd, L"EasyPic - 이미지가 없습니다.");
+        return;
+    }
+
+    wchar_t title[512] = { 0 };
+    int idx1 = -1, idx2 = -1;
+    GetVisibleIndices(idx1, idx2);
+
+    const FileItem* item1 = m_fileList.GetItemAt(idx1);
+    std::wstring name1 = item1 ? item1->displayName : L"";
+
+    if (m_comicTwoPage && m_comicSplitWide && IsCurrentWideImage()) {
+        swprintf_s(title, L"[%d / %d] %s - EasyPic [만화 2페이지 가운데 분할 (%s)]",
+            cur + 1, count, name1.c_str(), m_comicRTL ? L"우➡️좌" : L"좌➡️우");
+    } else if (m_comicTwoPage && idx2 >= 0) {
+        const FileItem* item2 = m_fileList.GetItemAt(idx2);
+        std::wstring name2 = item2 ? item2->displayName : L"";
+        LPCWSTR dirStr = m_comicRTL ? L"우➡️좌" : L"좌➡️우";
+
+        swprintf_s(title, L"[%d-%d / %d] %s | %s - EasyPic [만화 2페이지 (%s)]",
+            idx1 + 1, idx2 + 1, count,
+            name1.c_str(), name2.c_str(), dirStr);
+    } else {
+        LPCWSTR coverPrefix = (m_comicTwoPage && m_comicCoverFirst && idx1 == 0) ? L"(표지) " : L"";
+        LPCWSTR comicTag = m_comicTwoPage ? L" [만화]" : L"";
+
+        if (m_currentImage) {
+            if (m_currentImage->isIconMultiFrame) {
+                swprintf_s(title, L"[%d / %d] %s%s - 아이콘 멀티 규격 (%d개) - EasyPic%s",
+                    cur + 1, count, coverPrefix, name1.c_str(),
+                    (int)m_currentImage->frames.size(), comicTag);
+            } else {
+                swprintf_s(title, L"[%d / %d] %s%s (%u x %u) - EasyPic%s",
+                    cur + 1, count, coverPrefix, name1.c_str(),
+                    m_currentImage->totalWidth, m_currentImage->totalHeight, comicTag);
+            }
+        } else {
+            swprintf_s(title, L"[%d / %d] %s%s - 불러오기 실패 - EasyPic",
+                cur + 1, count, coverPrefix, name1.c_str());
+        }
+    }
+
+    SetWindowTextW(m_hWnd, title);
+}
+
 void MainWindow::LoadCurrentFile() {
-    std::wstring path = m_fileList.GetCurrentPath();
-    LogDebug(L"[MainWindow::LoadCurrentFile] start: %s", path.c_str());
-    if (path.empty()) return;
+    int count = (int)m_fileList.GetCount();
+    if (count <= 0) {
+        m_currentImage.reset();
+        m_secondImage.reset();
+        UpdateTitleBar();
+        InvalidateRect(m_hWnd, nullptr, TRUE);
+        return;
+    }
+
+    int idx1 = -1, idx2 = -1;
+    GetVisibleIndices(idx1, idx2);
 
     if (m_animTimerId) {
         KillTimer(m_hWnd, m_animTimerId);
         m_animTimerId = 0;
     }
 
-    m_currentImage = ImageEngine::Instance().LoadImageFile(path);
-    LogDebug(L"[MainWindow::LoadCurrentFile] LoadImageFile done. m_currentImage=%p", m_currentImage.get());
+    // 첫 번째 이미지 로드
+    const FileItem* item1 = m_fileList.GetItemAt(idx1);
+    if (item1) {
+        m_currentImage = ImageEngine::Instance().LoadItem(*item1);
+    } else {
+        m_currentImage.reset();
+    }
+
+    // 2페이지 모드인 경우 두 번째 이미지 로드
+    if (idx2 >= 0) {
+        const FileItem* item2 = m_fileList.GetItemAt(idx2);
+        if (item2) {
+            m_secondImage = ImageEngine::Instance().LoadItem(*item2);
+            m_secondIndex = idx2;
+        } else {
+            m_secondImage.reset();
+            m_secondIndex = -1;
+        }
+    } else {
+        m_secondImage.reset();
+        m_secondIndex = -1;
+    }
 
     // 회전/반전 초기화
     m_rotationAngle = 0;
     m_flipH = false;
     m_flipV = false;
 
-    // EXIF 메타데이터 로드 (Tab 키 오버레이용)
-    ExifManager::Instance().LoadExif(path, m_currentExif);
-
-    // 열려있는 EXIF 메타데이터 대화상자 내용 실시간 동기화
-    if (ExifDialog::IsOpen()) {
-        ExifDialog::UpdatePath(path);
+    // EXIF 메타데이터 로드 (일반 파일 모드)
+    if (item1 && !item1->isFromArchive) {
+        ExifManager::Instance().LoadExif(item1->filePath, m_currentExif);
+        if (ExifDialog::IsOpen()) {
+            ExifDialog::UpdatePath(item1->filePath);
+        }
     }
 
-    // 앞뒤 이미지 백그라운드 비동기 프리페칭 요청 (0ms 전환 극대화)
-    auto prefetchPaths = m_fileList.GetAdjacentPaths(2);
-    ImageEngine::Instance().RequestPrefetch(prefetchPaths);
+    // 프리페칭 요청 (앞뒤 4개 아이템)
+    auto prefetchItems = m_fileList.GetAdjacentItems(4);
+    ImageEngine::Instance().RequestPrefetchItems(prefetchItems);
 
     RecalculateLayout();
+    UpdateTitleBar();
 
-    // 타이틀바 갱신
-    wchar_t title[512];
-    LPCWSTR fName = PathFindFileNameW(path.c_str());
-    if (m_currentImage) {
-        if (m_currentImage->isIconMultiFrame) {
-            swprintf_s(title, L"%s - 아이콘 멀티 규격 (총 %d개 해상도) - EasyPic [ %d / %d ]",
-                fName, (int)m_currentImage->frames.size(),
-                m_fileList.GetCurrentIndex() + 1, (int)m_fileList.GetCount());
-        } else {
-            swprintf_s(title, L"%s - %u x %u - EasyPic [ %d / %d ]",
-                fName, m_currentImage->totalWidth, m_currentImage->totalHeight,
-                m_fileList.GetCurrentIndex() + 1, (int)m_fileList.GetCount());
-        }
-
-        // GIF 애니메이션 타이머 설정
-        if (m_currentImage->isAnimated && m_currentImage->frames.size() > 1) {
-            UINT delay = m_currentImage->frames[0].delayMs;
-            if (delay < 20) delay = 100;
-            m_animTimerId = SetTimer(m_hWnd, 1001, delay, nullptr);
-        }
-    } else {
-        swprintf_s(title, L"%s - 불러오기 실패 - EasyPic", fName);
+    // GIF 애니메이션 타이머 (단독 보기일 때만)
+    if (!m_secondImage && m_currentImage && m_currentImage->isAnimated && m_currentImage->frames.size() > 1) {
+        UINT delay = m_currentImage->frames[0].delayMs;
+        if (delay < 20) delay = 100;
+        m_animTimerId = SetTimer(m_hWnd, 1001, delay, nullptr);
     }
-    SetWindowTextW(m_hWnd, title);
 
     InvalidateRect(m_hWnd, nullptr, FALSE);
 }
@@ -400,11 +630,9 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
         } else {
             // 이미지 넘기기
             if (delta < 0) {
-                m_fileList.GetNextPath();
-                LoadCurrentFile();
+                NavigateNext();
             } else {
-                m_fileList.GetPrevPath();
-                LoadCurrentFile();
+                NavigatePrev();
             }
         }
         return 0;
@@ -605,7 +833,7 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
         GetCursorPos(&pt);
         UINT dpi = GetDpiForWindow(hWnd);
 
-        HMENU hMenu = MenuHelper::CreateImageContextMenu(dpi);
+        HMENU hMenu = MenuHelper::CreateImageContextMenu(dpi, m_comicTwoPage, m_comicRTL, m_comicCoverFirst, m_comicSplitWide);
 
         // 현재 뷰 모드 체크 표시
         UINT curViewCmd = IDM_VIEW_FIT;
@@ -625,13 +853,32 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
     case WM_COMMAND: {
         WORD id = LOWORD(wParam);
         switch (id) {
+        case IDM_COMIC_OPEN_FILE:
+            OpenFileDialog();
+            break;
+        case IDM_COMIC_OPEN_FOLDER:
+            OpenFolderDialog();
+            break;
+        case IDM_COMIC_SPLIT_WIDE:
+            ToggleComicSplitWide();
+            break;
+        case IDM_COMIC_TWO_PAGE:
+            ToggleComicTwoPage();
+            break;
+        case IDM_COMIC_RTL:
+            SetComicRTL(true);
+            break;
+        case IDM_COMIC_LTR:
+            SetComicRTL(false);
+            break;
+        case IDM_COMIC_COVER:
+            SetComicCoverFirst(!m_comicCoverFirst);
+            break;
         case IDM_PREV_IMAGE:
-            m_fileList.GetPrevPath();
-            LoadCurrentFile();
+            NavigatePrev();
             break;
         case IDM_NEXT_IMAGE:
-            m_fileList.GetNextPath();
-            LoadCurrentFile();
+            NavigateNext();
             break;
         case IDM_FIRST_IMAGE:
             m_fileList.GetFirstPath();
@@ -741,14 +988,17 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
         case VK_LEFT:
         case VK_PRIOR: // PageUp
         case VK_BACK:
-            m_fileList.GetPrevPath();
-            LoadCurrentFile();
+            NavigatePrev();
             break;
         case VK_RIGHT:
         case VK_NEXT: // PageDown
         case VK_SPACE:
-            m_fileList.GetNextPath();
-            LoadCurrentFile();
+            NavigateNext();
+            break;
+        case 'D':
+            if ((GetKeyState(VK_CONTROL) & 0x8000) == 0) {
+                ToggleComicTwoPage();
+            }
             break;
         case VK_HOME:
             m_fileList.GetFirstPath();
@@ -911,6 +1161,162 @@ static HBRUSH GetCheckerboardBrush() {
     return s_hBrush;
 }
 
+void MainWindow::RenderWideSplitSpread(HDC hdcMem, const RECT& rcClient) {
+    if (!m_currentImage || m_currentImage->frames.empty()) return;
+    const auto& curFrame = m_currentImage->frames[m_currentImage->currentFrame];
+    if (!curFrame.hBitmap) return;
+
+    int clientW = rcClient.right - rcClient.left;
+    int clientH = rcClient.bottom - rcClient.top;
+    if (clientW <= 0 || clientH <= 0) return;
+
+    int fullW = curFrame.width;
+    int fullH = curFrame.height;
+    if (fullW <= 0 || fullH <= 0) return;
+
+    int halfW = fullW / 2;
+    int rightW = fullW - halfW;
+
+    // 만화책(우->좌): 우측 화면에 원본의 우측 절반(halfW ~ fullW), 좌측 화면에 원본의 좌측 절반(0 ~ halfW)
+    // 일반 책(좌->우): 좌측 화면에 원본의 좌측 절반, 우측 화면에 원본의 우측 절반
+    int srcLeftX = m_comicRTL ? halfW : 0;
+    int srcLeftW = m_comicRTL ? rightW : halfW;
+
+    int srcRightX = m_comicRTL ? 0 : halfW;
+    int srcRightW = m_comicRTL ? halfW : rightW;
+
+    // 전체 가로폭과 높이를 클라이언트 화면에 맞추어 스케일링
+    float scaleX = (float)clientW / (float)fullW;
+    float scaleY = (float)clientH / (float)fullH;
+    float fitScale = std::min(scaleX, scaleY);
+    if (m_viewMode == ViewMode::FitWindow) {
+        fitScale = std::min(1.0f, fitScale);
+    }
+
+    float finalScale = fitScale * (m_viewMode == ViewMode::FitWindow ? 1.0f : m_zoom);
+
+    int dstTotalW = (int)round((float)fullW * finalScale);
+    int dstH = (int)round((float)fullH * finalScale);
+    int dstLeftW = (int)round((float)srcLeftW * finalScale);
+    int dstRightW = dstTotalW - dstLeftW;
+
+    // 화면 정중앙 배치 (오른쪽 쏠림 원천 차단)
+    int startX = (clientW - dstTotalW) / 2;
+    int startY = (clientH - dstH) / 2;
+    if (m_zoom > 1.05f) {
+        startX += m_offsetX;
+        startY += m_offsetY;
+    }
+
+    HDC hdcSrc = CreateCompatibleDC(hdcMem);
+    HGDIOBJ oldBm = SelectObject(hdcSrc, curFrame.hBitmap);
+    SetStretchBltMode(hdcMem, HALFTONE);
+    SetBrushOrgEx(hdcMem, 0, 0, nullptr);
+
+    // 1. 좌측 페이지 렌더링
+    StretchBlt(hdcMem, startX, startY, dstLeftW, dstH,
+        hdcSrc, srcLeftX, 0, srcLeftW, fullH, SRCCOPY);
+
+    // 2. 우측 페이지 렌더링
+    StretchBlt(hdcMem, startX + dstLeftW, startY, dstRightW, dstH,
+        hdcSrc, srcRightX, 0, srcRightW, fullH, SRCCOPY);
+
+    // 3. 가운데 접힘선 (책등 1px 음영 라인)
+    int gutterX = startX + dstLeftW;
+    HPEN hPenGutter = CreatePen(PS_SOLID, 1, RGB(18, 18, 18));
+    HGDIOBJ oldPen = SelectObject(hdcMem, hPenGutter);
+    MoveToEx(hdcMem, gutterX, startY, nullptr);
+    LineTo(hdcMem, gutterX, startY + dstH);
+    SelectObject(hdcMem, oldPen);
+    DeleteObject(hPenGutter);
+
+    SelectObject(hdcSrc, oldBm);
+    DeleteDC(hdcSrc);
+}
+
+void MainWindow::RenderTwoPageSpread(HDC hdcMem, const RECT& rcClient) {
+    if (!m_currentImage || m_currentImage->frames.empty() ||
+        !m_secondImage || m_secondImage->frames.empty()) {
+        return;
+    }
+
+    int clientW = rcClient.right - rcClient.left;
+    int clientH = rcClient.bottom - rcClient.top;
+    if (clientW <= 0 || clientH <= 0) return;
+
+    // 만화책 표준(우->좌): 우측이 1페이지(m_currentImage), 좌측이 2페이지(m_secondImage)
+    // 일반 서적(좌->우): 좌측이 1페이지(m_currentImage), 우측이 2페이지(m_secondImage)
+    std::shared_ptr<LoadedImage> leftImg = m_comicRTL ? m_secondImage : m_currentImage;
+    std::shared_ptr<LoadedImage> rightImg = m_comicRTL ? m_currentImage : m_secondImage;
+
+    const auto& fLeft = leftImg->frames[0];
+    const auto& fRight = rightImg->frames[0];
+    if (!fLeft.hBitmap || !fRight.hBitmap) return;
+
+    int wL = fLeft.width;
+    int hL = fLeft.height;
+    int wR = fRight.width;
+    int hR = fRight.height;
+
+    if (wL <= 0 || hL <= 0 || wR <= 0 || hR <= 0) return;
+
+    // 두 이미지를 동일한 기준 높이 H로 스케일링
+    int targetH = std::max(hL, hR);
+    float normWL = (float)wL * ((float)targetH / (float)hL);
+    float normWR = (float)wR * ((float)targetH / (float)hR);
+    float totalNormW = normWL + normWR;
+
+    // 클라이언트 영역 맞춤 비율 계산
+    float scaleX = (float)clientW / totalNormW;
+    float scaleY = (float)clientH / (float)targetH;
+    float fitScale = std::min(scaleX, scaleY);
+    if (m_viewMode == ViewMode::FitWindow) {
+        fitScale = std::min(1.0f, fitScale);
+    }
+
+    float finalScale = fitScale * (m_viewMode == ViewMode::FitWindow ? 1.0f : m_zoom);
+
+    int finalWL = (int)round(normWL * finalScale);
+    int finalWR = (int)round(normWR * finalScale);
+    int finalH = (int)round((float)targetH * finalScale);
+    int totalFinalW = finalWL + finalWR;
+
+    // 화면 정중앙에 정확히 배치 (오른쪽 쏠림 원천 박멸)
+    int startX = (clientW - totalFinalW) / 2;
+    int startY = (clientH - finalH) / 2;
+    if (m_zoom > 1.05f) {
+        startX += m_offsetX;
+        startY += m_offsetY;
+    }
+
+    // 좌측 이미지 출력
+    HDC hdcSrcL = CreateCompatibleDC(hdcMem);
+    HGDIOBJ oldBmL = SelectObject(hdcSrcL, fLeft.hBitmap);
+    SetStretchBltMode(hdcMem, HALFTONE);
+    SetBrushOrgEx(hdcMem, 0, 0, nullptr);
+    StretchBlt(hdcMem, startX, startY, finalWL, finalH, hdcSrcL, 0, 0, wL, hL, SRCCOPY);
+    SelectObject(hdcSrcL, oldBmL);
+    DeleteDC(hdcSrcL);
+
+    // 우측 이미지 출력
+    HDC hdcSrcR = CreateCompatibleDC(hdcMem);
+    HGDIOBJ oldBmR = SelectObject(hdcSrcR, fRight.hBitmap);
+    SetStretchBltMode(hdcMem, HALFTONE);
+    SetBrushOrgEx(hdcMem, 0, 0, nullptr);
+    StretchBlt(hdcMem, startX + finalWL, startY, finalWR, finalH, hdcSrcR, 0, 0, wR, hR, SRCCOPY);
+    SelectObject(hdcSrcR, oldBmR);
+    DeleteDC(hdcSrcR);
+
+    // 중앙 접힘선 (책등 1px 음영 라인)
+    int gutterX = startX + finalWL;
+    HPEN hPenGutter = CreatePen(PS_SOLID, 1, RGB(24, 24, 24));
+    HGDIOBJ oldPen = SelectObject(hdcMem, hPenGutter);
+    MoveToEx(hdcMem, gutterX, startY, nullptr);
+    LineTo(hdcMem, gutterX, startY + finalH);
+    SelectObject(hdcMem, oldPen);
+    DeleteObject(hPenGutter);
+}
+
 void MainWindow::OnPaint(HDC hdc) {
     RECT rc;
     GetClientRect(m_hWnd, &rc);
@@ -933,7 +1339,11 @@ void MainWindow::OnPaint(HDC hdc) {
     DeleteObject(hbrBg);
 
     // 이미지 그리기
-    if (m_currentImage && !m_currentImage->frames.empty()) {
+    if (m_comicTwoPage && m_comicSplitWide && IsCurrentWideImage()) {
+        RenderWideSplitSpread(hdcMem, rc);
+    } else if (m_comicTwoPage && m_secondImage && !m_secondImage->frames.empty() && m_currentImage && !m_currentImage->frames.empty()) {
+        RenderTwoPageSpread(hdcMem, rc);
+    } else if (m_currentImage && !m_currentImage->frames.empty()) {
         if (m_currentImage->isIconMultiFrame) {
             RenderIconGrid(hdcMem, rc);
         } else {

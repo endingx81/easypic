@@ -1,22 +1,34 @@
 #include "MenuHelper.h"
+#include "../../res/resource.h"
 
-HMENU MenuHelper::CreateImageContextMenu(int dpi) {
+HMENU MenuHelper::CreateImageContextMenu(int dpi, bool comicTwoPage, bool comicRTL, bool comicCover, bool comicSplitWide) {
     HMENU hMenu = CreatePopupMenu();
 
-    // 1. 네비게이션
-    AppendMenuW(hMenu, MF_STRING, IDM_PREV_IMAGE, L"이전 이미지 (&P)\tLeft / PageUp");
-    AppendMenuW(hMenu, MF_STRING, IDM_NEXT_IMAGE, L"다음 이미지 (&N)\tRight / PageDown");
+    // 1. 만화책 / 2페이지 양면 보기 서브메뉴 (최상단)
+    HMENU hComicSub = CreatePopupMenu();
+    AppendMenuW(hComicSub, MF_STRING, IDM_COMIC_OPEN_FILE, L"만화 파일 열기 (ZIP/CBZ/이미지) (&O)...\tCtrl+O");
+    AppendMenuW(hComicSub, MF_STRING, IDM_COMIC_OPEN_FOLDER, L"만화 폴더 열기 (&F)...");
+    AppendMenuW(hComicSub, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(hComicSub, MF_STRING | (comicTwoPage ? MF_CHECKED : MF_UNCHECKED), IDM_COMIC_TWO_PAGE, L"2페이지 양면 보기 토글 (&D)\tD");
+    AppendMenuW(hComicSub, MF_STRING | (comicSplitWide ? MF_CHECKED : MF_UNCHECKED), IDM_COMIC_SPLIT_WIDE, L"2페이지 합본(가로) 이미지 가운데 분할 (&S)");
+    AppendMenuW(hComicSub, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(hComicSub, MF_STRING | (comicRTL ? MF_CHECKED : MF_UNCHECKED), IDM_COMIC_RTL, L"우 ➡️ 좌 읽기 (만화책 표준) (&R)");
+    AppendMenuW(hComicSub, MF_STRING | (!comicRTL ? MF_CHECKED : MF_UNCHECKED), IDM_COMIC_LTR, L"좌 ➡️ 우 읽기 (일반 서적) (&L)");
+    AppendMenuW(hComicSub, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(hComicSub, MF_STRING | (comicCover ? MF_CHECKED : MF_UNCHECKED), IDM_COMIC_COVER, L"첫 장(표지) 1장 단독 보기 (&C)");
+
+    AppendMenuW(hMenu, MF_POPUP, (UINT_PTR)hComicSub, L"만화책 / 2페이지 보기 (&M)");
+
     AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
 
     // 2. 크기 및 보기 모드 서브메뉴
     HMENU hViewSub = CreatePopupMenu();
-    AppendMenuW(hViewSub, MF_STRING, IDM_VIEW_FIT, L"화면 스마트 맞춤 (작은 이미지는 100%) (&F)\t1");
-    AppendMenuW(hViewSub, MF_STRING, IDM_VIEW_FIT_ALWAYS, L"화면 크기에 꽉 채우기 (확대/축소 모두) (&S)\t5");
-    AppendMenuW(hViewSub, MF_STRING, IDM_VIEW_100, L"원본 크기 (100%) (&A)\t2");
-    AppendMenuW(hViewSub, MF_STRING, IDM_VIEW_FIT_WIDTH, L"창 너비 맞춤 (&W)\t3");
-    AppendMenuW(hViewSub, MF_STRING, IDM_VIEW_FIT_HEIGHT, L"창 높이 맞춤 (&H)\t4");
+    AppendMenuW(hViewSub, MF_STRING, IDM_VIEW_FIT, L"화면에 맞추기 (비율 유지) (&F)\t1");
+    AppendMenuW(hViewSub, MF_STRING, IDM_VIEW_100, L"원본 크기 (100%) (&O)\t2");
+    AppendMenuW(hViewSub, MF_STRING, IDM_VIEW_FIT_WIDTH, L"너비에 맞추기 (&W)\t3");
+    AppendMenuW(hViewSub, MF_STRING, IDM_VIEW_FIT_HEIGHT, L"높이에 맞추기 (&H)\t4");
     AppendMenuW(hViewSub, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(hViewSub, MF_STRING, IDM_VIEW_FULLSCREEN, L"전체화면 전환 (&U)\tF11");
+    AppendMenuW(hViewSub, MF_STRING, IDM_VIEW_FULLSCREEN, L"전체 화면 (&S)\tF11");
 
     AppendMenuW(hMenu, MF_POPUP, (UINT_PTR)hViewSub, L"크기 및 보기 모드 (&V)");
 
@@ -35,15 +47,8 @@ HMENU MenuHelper::CreateImageContextMenu(int dpi) {
 
     AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
 
-    // 4. EXIF 태그 확인 및 수정
+    // 5. EXIF 태그 확인 및 수정
     AppendMenuW(hMenu, MF_STRING, IDM_EXIF_VIEW, L"EXIF 태그 메타데이터 확인 / 수정 (&E)\tT / I");
-
-    AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
-
-    // 5. 파일 작업
-    AppendMenuW(hMenu, MF_STRING, IDM_FILE_OPEN, L"다른 이미지 열기 (&O)...\tCtrl+O");
-    AppendMenuW(hMenu, MF_STRING, IDM_FILE_COPY, L"이미지 클립보드 복사 (&C)\tCtrl+C");
-    AppendMenuW(hMenu, MF_STRING, IDM_FILE_DELETE, L"휴지통으로 삭제 (&D)\tDelete");
 
     AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
 
