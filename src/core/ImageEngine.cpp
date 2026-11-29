@@ -487,6 +487,211 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeDecoderInternal(IWICBitmapDecode
     }
 
     bool isIco = (loaded->fileType == L".ICO" || loaded->fileType == L".CUR");
+    bool isGif = false;
+    GUID containerFormat = {};
+    if (SUCCEEDED(pDecoder->GetContainerFormat(&containerFormat))) {
+        if (IsEqualGUID(containerFormat, GUID_ContainerFormatGif)) {
+            isGif = true;
+        }
+    }
+    if (!isGif && (loaded->fileType == L".GIF")) {
+        isGif = true;
+    }
+
+    // GIF 전용 표준 캔버스 합성 엔진 (Canvas Composition & Disposal Method 완벽 처리)
+    if (isGif) {
+        UINT canvasW = 0, canvasH = 0;
+        IWICMetadataQueryReader* pDecQuery = nullptr;
+        if (SUCCEEDED(pDecoder->GetMetadataQueryReader(&pDecQuery)) && pDecQuery) {
+            PROPVARIANT pvW, pvH;
+            PropVariantInit(&pvW);
+            PropVariantInit(&pvH);
+            if (SUCCEEDED(pDecQuery->GetMetadataByName(L"/logscrdesc/Width", &pvW)) && pvW.vt == VT_UI2) {
+                canvasW = pvW.uiVal;
+            }
+            if (SUCCEEDED(pDecQuery->GetMetadataByName(L"/logscrdesc/Height", &pvH)) && pvH.vt == VT_UI2) {
+                canvasH = pvH.uiVal;
+            }
+            PropVariantClear(&pvW);
+            PropVariantClear(&pvH);
+            pDecQuery->Release();
+        }
+
+        if (canvasW == 0 || canvasH == 0) {
+            IWICBitmapFrameDecode* pF0 = nullptr;
+            if (SUCCEEDED(pDecoder->GetFrame(0, &pF0)) && pF0) {
+                pF0->GetSize(&canvasW, &canvasH);
+                pF0->Release();
+            }
+        }
+        if (canvasW == 0 || canvasH == 0) return nullptr;
+
+        loaded->totalWidth = canvasW;
+        loaded->totalHeight = canvasH;
+        loaded->isAnimated = (frameCount > 1);
+        loaded->isIconMultiFrame = false;
+
+        // 고화질/대용량 GIF 메모리 예산 (최대 512MB RAM 안전 한도)
+        size_t bytesPerFrame = (size_t)canvasW * canvasH * 4;
+        size_t maxFramesBudget = 300;
+        if (bytesPerFrame > 0) {
+            maxFramesBudget = (512ULL * 1024ULL * 1024ULL) / bytesPerFrame;
+            if (maxFramesBudget < 20) maxFramesBudget = 20;
+            if (maxFramesBudget > 500) maxFramesBudget = 500;
+        }
+        UINT maxFramesToLoad = std::min(frameCount, (UINT)maxFramesBudget);
+
+        std::vector<uint32_t> canvas(canvasW * canvasH, 0x00000000);
+        std::vector<uint32_t> prevCanvas;
+        UINT prevDisposal = 0;
+        UINT prevLeft = 0, prevTop = 0, prevW = 0, prevH = 0;
+
+        HDC hdcScreen = GetDC(nullptr);
+
+        BITMAPINFO bmi = {};
+        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bmi.bmiHeader.biWidth = (LONG)canvasW;
+        bmi.bmiHeader.biHeight = -(LONG)canvasH; // top-down
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB;
+
+        for (UINT i = 0; i < maxFramesToLoad; ++i) {
+            IWICBitmapFrameDecode* pFrame = nullptr;
+            HRESULT hr = pDecoder->GetFrame(i, &pFrame);
+            if (FAILED(hr) || !pFrame) continue;
+
+            UINT rawW = 0, rawH = 0;
+            pFrame->GetSize(&rawW, &rawH);
+            if (rawW == 0 || rawH == 0) {
+                pFrame->Release();
+                continue;
+            }
+
+            UINT frameLeft = 0, frameTop = 0;
+            UINT delayMs = 100;
+            UINT disposal = 0;
+            bool hasTransparent = false;
+
+            IWICMetadataQueryReader* pFrameQuery = nullptr;
+            if (SUCCEEDED(pFrame->GetMetadataQueryReader(&pFrameQuery)) && pFrameQuery) {
+                PROPVARIANT pv;
+                PropVariantInit(&pv);
+                if (SUCCEEDED(pFrameQuery->GetMetadataByName(L"/imgdesc/Left", &pv)) && pv.vt == VT_UI2) {
+                    frameLeft = pv.uiVal;
+                    PropVariantClear(&pv);
+                }
+                if (SUCCEEDED(pFrameQuery->GetMetadataByName(L"/imgdesc/Top", &pv)) && pv.vt == VT_UI2) {
+                    frameTop = pv.uiVal;
+                    PropVariantClear(&pv);
+                }
+                if (SUCCEEDED(pFrameQuery->GetMetadataByName(L"/grctlext/Delay", &pv)) && pv.vt == VT_UI2) {
+                    if (pv.uiVal > 0) delayMs = pv.uiVal * 10;
+                    PropVariantClear(&pv);
+                }
+                if (SUCCEEDED(pFrameQuery->GetMetadataByName(L"/grctlext/Disposal", &pv)) && pv.vt == VT_UI1) {
+                    disposal = pv.bVal;
+                    PropVariantClear(&pv);
+                }
+                if (SUCCEEDED(pFrameQuery->GetMetadataByName(L"/grctlext/TransparentColorFlag", &pv)) && pv.vt == VT_BOOL) {
+                    hasTransparent = (pv.boolVal == VARIANT_TRUE);
+                    PropVariantClear(&pv);
+                }
+                pFrameQuery->Release();
+            }
+
+            if (delayMs < 20) delayMs = 100;
+
+            // 1) 이전 프레임의 Disposal 처리
+            if (i > 0) {
+                if (prevDisposal == 3 && !prevCanvas.empty()) {
+                    canvas = prevCanvas;
+                } else if (prevDisposal == 2) {
+                    for (UINT y = 0; y < prevH; ++y) {
+                        UINT dy = prevTop + y;
+                        if (dy >= canvasH) break;
+                        for (UINT x = 0; x < prevW; ++x) {
+                            UINT dx = prevLeft + x;
+                            if (dx >= canvasW) break;
+                            canvas[dy * canvasW + dx] = 0x00000000;
+                        }
+                    }
+                }
+            }
+
+            // 2) 현재 프레임이 Disposal == 3인 경우 합성 전 캔버스 백업
+            if (disposal == 3) {
+                prevCanvas = canvas;
+            }
+
+            // 3) 이번 프레임의 픽셀을 32bpp BGRA로 변환
+            IWICFormatConverter* pConv = nullptr;
+            hr = pFactory->CreateFormatConverter(&pConv);
+            if (SUCCEEDED(hr) && pConv) {
+                hr = pConv->Initialize(pFrame, GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0.0f, WICBitmapPaletteTypeCustom);
+                if (SUCCEEDED(hr)) {
+                    std::vector<uint32_t> framePixels(rawW * rawH);
+                    hr = pConv->CopyPixels(nullptr, rawW * 4, rawW * rawH * 4, (BYTE*)framePixels.data());
+                    if (SUCCEEDED(hr)) {
+                        // 4) 캔버스에 프레임 합성
+                        for (UINT y = 0; y < rawH; ++y) {
+                            UINT dy = frameTop + y;
+                            if (dy >= canvasH) break;
+                            for (UINT x = 0; x < rawW; ++x) {
+                                UINT dx = frameLeft + x;
+                                if (dx >= canvasW) break;
+
+                                uint32_t px = framePixels[y * rawW + x];
+                                uint8_t a = (uint8_t)(px >> 24);
+
+                                if (hasTransparent) {
+                                    if (a > 0) {
+                                        canvas[dy * canvasW + dx] = px | 0xFF000000;
+                                    }
+                                } else {
+                                    canvas[dy * canvasW + dx] = px | 0xFF000000;
+                                }
+                            }
+                        }
+                    }
+                }
+                pConv->Release();
+            }
+
+            pFrame->Release();
+
+            // 5) 합성된 캔버스를 32bpp DIBSection HBITMAP으로 생성
+            void* pDstBits = nullptr;
+            HBITMAP hBmp = CreateDIBSection(hdcScreen, &bmi, DIB_RGB_COLORS, &pDstBits, nullptr, 0);
+            if (hBmp && pDstBits) {
+                memcpy(pDstBits, canvas.data(), canvasW * canvasH * 4);
+
+                ImageFrame f;
+                f.hBitmap = hBmp;
+                f.width = canvasW;
+                f.height = canvasH;
+                f.delayMs = delayMs;
+                CheckAlpha(hBmp, canvasW, canvasH, f.hasAlpha);
+                loaded->frames.push_back(f);
+            } else {
+                break;
+            }
+
+            prevDisposal = disposal;
+            prevLeft = frameLeft;
+            prevTop = frameTop;
+            prevW = rawW;
+            prevH = rawH;
+        }
+
+        ReleaseDC(nullptr, hdcScreen);
+
+        if (loaded->frames.empty()) {
+            return nullptr;
+        }
+        return loaded;
+    }
+
     UINT maxFramesToLoad = (frameCount > 1) ? std::min(frameCount, 300u) : 1u;
     loaded->isAnimated = (frameCount > 1) && !isIco;
     loaded->isIconMultiFrame = isIco && (frameCount > 1);

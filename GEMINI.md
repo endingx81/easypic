@@ -512,3 +512,17 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
      - 폴더 보기 옵션을 변경하지 않는 한 `WM_SETTINGCHANGE (ShellState)`를 절대 전송하지 말 것 (탐색기 윈도우 전체 파괴/재생성 유발 원흉).
   3. **Windows 표준 비동기 셸 알림 준수 (`SHCNF_IDLIST`)**:
      - 억지 동기식 강제 플러시(`SHCNF_FLUSHNOWAIT`)를 쓰지 말고, Windows 표준인 `SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr)`만 호출하여 Windows 셸이 깜빡임 없이 매끄럽게 아이콘과 컨텍스트 메뉴를 갱신하도록 처리할 것.
+
+### 🎞️ 고화질/최적화 GIF 애니메이션 캔버스 합성(Canvas Composition & Disposal Method) 필수 원칙
+- **실제 실수**:
+  1. WIC 기본 GIF 디코더는 각 프레임을 독립된 비트맵 조각으로만 반환함에도, 프레임 위치(`/imgdesc/Left`, `/imgdesc/Top`) 및 처리 방식(`/grctlext/Disposal`) 메타데이터를 전혀 읽지 않고 원시 프레임 크기(`pFrame->GetSize`) 그대로 개별 HBITMAP을 생성함.
+  2. 최적화된 고화질 GIF(ezgif, gifsicle 등)는 용량 절감을 위해 변화된 사각형(Dirty Rect) 영역만 저장하고 배경을 투명색으로 압축하는데, 이를 단독 이미지로 중앙에 렌더링하면서 화면이 덜컥거리며 축소/확대되고 이전 프레임 배경이 날아가는 결함 발생.
+  3. 또한 차분 압축용 투명 픽셀을 투명 PNG/아이콘으로 오인하여, 프레임마다 배경에 체커보드(바둑판 격자)를 가득 채워 렌더링함으로써 화면 전체가 격자무늬로 뚫려 번쩍거리며 깨지는 치명적 화면 왜곡 초래.
+- **방지 원칙**:
+  1. **전체 논리 스크린 캔버스(`canvasW x canvasH`) 누적 합성**:
+     - WIC 디코더의 `/logscrdesc/Width`, `/logscrdesc/Height`로 기준 해상도를 결정하고, 32bpp 백버퍼 캔버스 위에 각 프레임의 오프셋(`Left, Top`)을 정확히 반영하여 한 장의 온전한 캔버스로 누적 합성할 것.
+  2. **Disposal Method(0, 1=Leave, 2=Restore Background, 3=Restore Previous) 표준 구현**:
+     - 이전 프레임의 Disposal 방식에 따라 이전 캔버스 백업(`prevCanvas`), 특정 사각형 클리어, 또는 캔버스 유지를 엄격히 적용할 것.
+     - 차분 압축 투명 픽셀(`alpha == 0`)은 이전 프레임의 캔버스 픽셀을 100% 보존하고 변경된 픽셀만 덮어써서 체커보드 구멍 뚫림을 원천 근절할 것.
+  3. **고화질/대용량 GIF 메모리 예산(RAM Budget 512MB) 안전 가드**:
+     - 1080p 고화질 GIF 수백 프레임 로드 시 메모리 고갈(OOM) 및 GDI 크래시를 방지하기 위해, 최대 512MB 메모리 예산 내에서 프레임 수를 동적으로 제한하여 시스템 안정성을 100% 보장할 것.

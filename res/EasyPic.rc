@@ -10,12 +10,12 @@ IDI_APP_ICON ICON "EasyPic.ico"
 // EXIF View & Edit Dialog
 IDD_EXIF_DIALOG DIALOGEX 0, 0, 360, 310
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "EXIF ��Ÿ������ Ȯ�� �� ����"
+CAPTION "EXIF ��Ÿ������ �� �� ����"
 FONT 9, "���� ����", 400, 0, 0x1
 BEGIN
     CONTROL         "", IDC_EXIF_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 10, 10, 340, 140
     
-    GROUPBOX        "�ֿ� ��Ÿ������ ����", IDC_GRP_EXIF_EDIT, 10, 155, 340, 120
+    GROUPBOX        "�±� ��Ÿ������ ����", IDC_GRP_EXIF_EDIT, 10, 155, 340, 120
     
     LTEXT           "�Կ� �Ͻ� (YYYY-MM-DD HH:MM:SS):", IDC_LBL_DATETIME, 18, 170, 140, 10, SS_LEFTNOWORDWRAP
     EDITTEXT        IDC_EDT_DATETIME, 160, 168, 180, 13, ES_AUTOHSCROLL
@@ -43,7 +43,7 @@ STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMEN
 CAPTION "ȯ�漳�� - EasyPic"
 FONT 9, "���� ����", 400, 0, 0x1
 BEGIN
-    GROUPBOX        "���� Ȯ���� ���� ���� (36�� ����)", IDC_GRP_ASSOC, 10, 10, 360, 160
+    GROUPBOX        "Ȯ���� ����/���� ���� (36�� ����)", IDC_GRP_ASSOC, 10, 10, 360, 160
     
     CONTROL         "", IDC_LST_EXTENSIONS, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 18, 25, 344, 115
     
@@ -52,19 +52,19 @@ BEGIN
     PUSHBUTTON      "���� Ȯ���� ���� ����", IDC_BTN_APPLY_ASSOC, 138, 147, 100, 15
     PUSHBUTTON      "Win 11 �⺻�� ����", IDC_BTN_WIN11_SETTINGS, 243, 147, 100, 15
     
-    GROUPBOX        "��� �۵� �ɼ�", IDC_GRP_VIEWER, 10, 178, 360, 128
+    GROUPBOX        "�⺻���� ����", IDC_GRP_VIEWER, 10, 178, 360, 128
     
     LTEXT           "���콺 �� ����:", IDC_LBL_WHEEL, 20, 195, 90, 10, SS_LEFTNOWORDWRAP
     COMBOBOX        IDC_CMB_WHEEL_ACTION, 115, 193, 240, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     
-    LTEXT           "�⺻ �̹��� ũ��:", IDC_LBL_DEFVIEW, 20, 215, 90, 10, SS_LEFTNOWORDWRAP
+    LTEXT           "�⺻ ȭ�� ũ��:", IDC_LBL_DEFVIEW, 20, 215, 90, 10, SS_LEFTNOWORDWRAP
     COMBOBOX        IDC_CMB_DEFAULT_VIEW, 115, 213, 240, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     
-    LTEXT           "��� ���� �׸�:", IDC_LBL_BG, 20, 235, 90, 10, SS_LEFTNOWORDWRAP
+    LTEXT           "������ ����:", IDC_LBL_BG, 20, 235, 90, 10, SS_LEFTNOWORDWRAP
     COMBOBOX        IDC_CMB_BG_COLOR, 115, 233, 240, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     
-    AUTOCHECKBOX    "���� �Կ� ����(EXIF ȸ�� ��Ÿ������)�� ���� �ڵ� ȸ��", IDC_CHK_AUTO_ROTATE, 20, 258, 320, 12
-    AUTOCHECKBOX    "ȭ�� ���� ��ܿ� �̹��� ���� �������� ǥ�� (����Ű: O)", IDC_CHK_SHOW_OVERLAY, 20, 276, 320, 12
+    AUTOCHECKBOX    "����Ʈ�� ���� ����(EXIF ȸ�� ��Ÿ������) �ڵ� ȸ�� ���� ����", IDC_CHK_AUTO_ROTATE, 20, 258, 320, 12
+    AUTOCHECKBOX    "���� ���� �� ������ ����â �ڵ� ǥ�� (���Ű: O)", IDC_CHK_SHOW_OVERLAY, 20, 276, 320, 12
     
     PUSHBUTTON      "Ž���� ���ΰ�ħ", IDC_BTN_REFRESH_SHELL, 10, 316, 75, 16
     DEFPUSHBUTTON   "Ȯ��", IDC_BTN_SETTINGS_OK, 245, 316, 55, 16
@@ -73,8 +73,8 @@ END
 
 // Version Information
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION     1,4,3,0
-PRODUCTVERSION  1,4,3,0
+FILEVERSION     1,4,4,0
+PRODUCTVERSION  1,4,4,0
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 FILEFLAGS       0x0L
 FILEOS          VOS_NT_WINDOWS32
@@ -87,12 +87,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "ai-open.kr"
             VALUE "FileDescription",  "EasyPic - �ʰ��� ����Ʈ �̹��� ���"
-            VALUE "FileVersion",      "1.4.3.0"
+            VALUE "FileVersion",      "1.4.4.0"
             VALUE "InternalName",     "EasyPic"
             VALUE "LegalCopyright",   "Copyright (C) 2026 ai-open.kr"
             VALUE "OriginalFilename", "EasyPic.exe"
             VALUE "ProductName",      "EasyPic"
-            VALUE "ProductVersion",   "1.4.3"
+            VALUE "ProductVersion",   "1.4.4"
         END
     END
     BLOCK "VarFileInfo"
