@@ -571,7 +571,6 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeDecoderInternal(IWICBitmapDecode
             UINT frameLeft = 0, frameTop = 0;
             UINT delayMs = 100;
             UINT disposal = 0;
-            bool hasTransparent = false;
 
             IWICMetadataQueryReader* pFrameQuery = nullptr;
             if (SUCCEEDED(pFrame->GetMetadataQueryReader(&pFrameQuery)) && pFrameQuery) {
@@ -591,10 +590,6 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeDecoderInternal(IWICBitmapDecode
                 }
                 if (SUCCEEDED(pFrameQuery->GetMetadataByName(L"/grctlext/Disposal", &pv)) && pv.vt == VT_UI1) {
                     disposal = pv.bVal;
-                    PropVariantClear(&pv);
-                }
-                if (SUCCEEDED(pFrameQuery->GetMetadataByName(L"/grctlext/TransparentColorFlag", &pv)) && pv.vt == VT_BOOL) {
-                    hasTransparent = (pv.boolVal == VARIANT_TRUE);
                     PropVariantClear(&pv);
                 }
                 pFrameQuery->Release();
@@ -633,7 +628,7 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeDecoderInternal(IWICBitmapDecode
                     std::vector<uint32_t> framePixels(rawW * rawH);
                     hr = pConv->CopyPixels(nullptr, rawW * 4, rawW * rawH * 4, (BYTE*)framePixels.data());
                     if (SUCCEEDED(hr)) {
-                        // 4) 캔버스에 프레임 합성
+                        // 4) 캔버스에 프레임 합성: WIC 변환 결과 a > 0인 불투명 픽셀만 덮어씀 (a == 0인 투명 픽셀은 이전 캔버스 배경 100% 보존)
                         for (UINT y = 0; y < rawH; ++y) {
                             UINT dy = frameTop + y;
                             if (dy >= canvasH) break;
@@ -644,11 +639,7 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeDecoderInternal(IWICBitmapDecode
                                 uint32_t px = framePixels[y * rawW + x];
                                 uint8_t a = (uint8_t)(px >> 24);
 
-                                if (hasTransparent) {
-                                    if (a > 0) {
-                                        canvas[dy * canvasW + dx] = px | 0xFF000000;
-                                    }
-                                } else {
+                                if (a > 0) {
                                     canvas[dy * canvasW + dx] = px | 0xFF000000;
                                 }
                             }
