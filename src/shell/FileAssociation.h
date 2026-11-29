@@ -28,8 +28,8 @@ public:
     static bool UnregisterAll();
 
     // 탐색기 우클릭 "EasyPic으로 보기" 셸 메뉴 등록 / 해제
-    static bool RegisterShellContextMenu();
-    static bool UnregisterShellContextMenu();
+    static bool RegisterShellContextMenu(bool notify = true);
+    static bool UnregisterShellContextMenu(bool notify = true);
 
     // Windows 11 기본 앱 설정 페이지 열기
     static void OpenWindowsDefaultAppsSettings();

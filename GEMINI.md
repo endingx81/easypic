@@ -496,3 +496,19 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
      - 메인 UI 스레드는 워커 스레드의 백그라운드 작업으로 인해 블로킹되지 않도록 디코딩을 독립 수행하며, 새 이미지 요청 시 워커 스레드의 이전 큐는 즉시 취소(`m_cancelCurrentPrefetch = true`)하여 사용자의 조작에 0.001초 만에 즉시 반응하도록 구현할 것.
   3. **동일 파일 연속 2회 오픈 제거 및 EXIF 스마트 로드**:
      - 파일 오픈 시 불필요하게 동일 파일을 연속 2회 열지 말고, 상세 정보 오버레이(Tab)나 대화상자가 열려 있을 때만 스마트하게 메타데이터를 파싱하여 불필요한 디스크 경합을 근절할 것.
+
+### ⚡ 파일 연결 및 셸 확장 등록 시 탐색기 깜빡임 방지 및 알림 일원화 원칙
+- **실제 실수**:
+  1. 프로그램 설치(`EasyPicSetup.exe`) 및 파일 연결 등록(`--register`) 시, 하위 함수(`RegisterCapabilities`, `RegisterShellContextMenu`, `DllRegisterServer`)마다 각각 `NotifyShellRefresh()`를 호출하고, 심지어 `RegisterAll()` 내부에서 `RegisterShellContextMenu()`를 2회 중복 호출하여 1초 미만의 짧은 시간에 `SHChangeNotify(SHCNE_ASSOCCHANGED)`가 5~6회 연속 발송됨.
+  2. 게다가 매 알림마다 단순 파일 연결 알림뿐만 아니라, **바탕화면, 작업 표시줄, 모든 폴더 창을 강제로 완전히 파괴/재생성하게 만드는 `WM_SETTINGCHANGE (ShellState/Environment)` 전역 브로드캐스트 메시지까지 10회 연속 전송**함.
+  3. 또한 플러시 플래그로 `SHCNF_FLUSHNOWAIT`를 강제 지정하여 윈도우 셸이 알림을 부드럽게 병합(Coalesce)하지 못하게 방해함.
+  4. 이로 인해 설치 완료 시점에 사용자의 모니터 화면 전체(작업 표시줄, 바탕화면, 폴더 창)가 5~6번 연속으로 정신없이 깜빡거려 "설치 시 탐색기가 너무 많이 깜빡인다"는 심각한 불만을 초래함.
+- **방지 원칙**:
+  1. **하위 등록 함수 내 섣부른 알림 호출 금지 및 최종 1회 일원화**:
+     - 개별 확장자 등록, COM DLL 등록, 기능(Capabilities) 등록 단계에서는 알림을 일절 보내지 말고 순수 레지스트리 키 쓰기만 수행할 것.
+     - 모든 등록(36종 확장자 + DLL + 레지스트리)이 100% 완료된 최종 진입점(`RegisterAll`, `UnregisterAll`)에서만 **단 1회의 셸 갱신 알림**을 발송할 것.
+  2. **불필요한 전역 `WM_SETTINGCHANGE` 브로드캐스트 완전 배제**:
+     - 환경 변수(PATH)를 변경하지 않는 한 `WM_SETTINGCHANGE (Environment)`를 호출하지 말 것.
+     - 폴더 보기 옵션을 변경하지 않는 한 `WM_SETTINGCHANGE (ShellState)`를 절대 전송하지 말 것 (탐색기 윈도우 전체 파괴/재생성 유발 원흉).
+  3. **Windows 표준 비동기 셸 알림 준수 (`SHCNF_IDLIST`)**:
+     - 억지 동기식 강제 플러시(`SHCNF_FLUSHNOWAIT`)를 쓰지 말고, Windows 표준인 `SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr)`만 호출하여 Windows 셸이 깜빡임 없이 매끄럽게 아이콘과 컨텍스트 메뉴를 갱신하도록 처리할 것.

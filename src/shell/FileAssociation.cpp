@@ -89,10 +89,7 @@ static bool DeleteRegKeyRecursive(HKEY hRoot, const std::wstring& subKey) {
 }
 
 static void NotifyShellRefresh() {
-    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSHNOWAIT, nullptr, nullptr);
-    DWORD_PTR dwResult = 0;
-    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"Environment", SMTO_ABORTIFHUNG, 200, &dwResult);
-    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"ShellState", SMTO_ABORTIFHUNG, 200, &dwResult);
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 }
 
 static void RegisterShellExtensionDll(bool reg) {
@@ -111,7 +108,7 @@ static void RegisterShellExtensionDll(bool reg) {
     }
 }
 
-bool FileAssociation::RegisterShellContextMenu() {
+bool FileAssociation::RegisterShellContextMenu(bool notify) {
     std::wstring exePath = GetExecutablePath();
     std::wstring exeDir = GetExecutableDir();
     std::wstring dllPath = exeDir + L"\\EasyPicShell.dll";
@@ -176,11 +173,13 @@ bool FileAssociation::RegisterShellContextMenu() {
         }
     }
 
-    NotifyShellRefresh();
+    if (notify) {
+        NotifyShellRefresh();
+    }
     return true;
 }
 
-bool FileAssociation::UnregisterShellContextMenu() {
+bool FileAssociation::UnregisterShellContextMenu(bool notify) {
     // 1. EasyPicShell.dll DllUnregisterServer 명시적 실행
     RegisterShellExtensionDll(false);
 
@@ -218,7 +217,9 @@ bool FileAssociation::UnregisterShellContextMenu() {
         DeleteRegKeyRecursive(HKEY_CURRENT_USER, extKey);
     }
 
-    NotifyShellRefresh();
+    if (notify) {
+        NotifyShellRefresh();
+    }
     return true;
 }
 
@@ -254,9 +255,6 @@ bool FileAssociation::RegisterCapabilities() {
     // 4. App Paths
     SetRegValueString(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\EasyPic.exe", L"", exePath);
     SetRegValueString(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\EasyPic.exe", L"Path", exeDir);
-
-    // 5. 탐색기 우클릭 셸 메뉴 등록
-    RegisterShellContextMenu();
 
     return true;
 }
@@ -325,8 +323,8 @@ bool FileAssociation::RegisterAll() {
     for (const auto& item : allExts) {
         RegisterExtension(item.ext);
     }
-    RegisterShellContextMenu();
-    NotifyShellRefresh();
+    RegisterShellContextMenu(false); // 내부 중복 갱신 억제
+    NotifyShellRefresh();            // 전체 등록 완료 후 단 1회만 최종 갱신
     return true;
 }
 
@@ -335,7 +333,7 @@ bool FileAssociation::UnregisterAll() {
     for (const auto& item : allExts) {
         UnregisterExtension(item.ext);
     }
-    UnregisterShellContextMenu();
+    UnregisterShellContextMenu(false); // 내부 중복 갱신 억제
 
     // RegisteredApplications에서 제거
     HKEY hKey = nullptr;
@@ -343,7 +341,7 @@ bool FileAssociation::UnregisterAll() {
         RegDeleteValueW(hKey, L"EasyPic");
         RegCloseKey(hKey);
     }
-    NotifyShellRefresh();
+    NotifyShellRefresh();              // 전체 해제 완료 후 단 1회만 최종 갱신
     return true;
 }
 

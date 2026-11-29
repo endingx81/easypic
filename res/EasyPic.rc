@@ -10,71 +10,71 @@ IDI_APP_ICON ICON "EasyPic.ico"
 // EXIF View & Edit Dialog
 IDD_EXIF_DIALOG DIALOGEX 0, 0, 360, 310
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "EXIF ¸ÞÅ¸µ¥ÀÌÅÍ È®ÀÎ ¹× ¼öÁ¤"
-FONT 9, "¸¼Àº °íµñ", 400, 0, 0x1
+CAPTION "EXIF ï¿½ï¿½Å¸ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ È®ï¿½ï¿½ ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½"
+FONT 9, "ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½", 400, 0, 0x1
 BEGIN
     CONTROL         "", IDC_EXIF_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 10, 10, 340, 140
     
-    GROUPBOX        "ÁÖ¿ä ¸ÞÅ¸µ¥ÀÌÅÍ ÆíÁý", IDC_GRP_EXIF_EDIT, 10, 155, 340, 120
+    GROUPBOX        "ï¿½Ö¿ï¿½ ï¿½ï¿½Å¸ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½", IDC_GRP_EXIF_EDIT, 10, 155, 340, 120
     
-    LTEXT           "ÃÔ¿µ ÀÏ½Ã (YYYY-MM-DD HH:MM:SS):", IDC_LBL_DATETIME, 18, 170, 140, 10, SS_LEFTNOWORDWRAP
+    LTEXT           "ï¿½Ô¿ï¿½ ï¿½Ï½ï¿½ (YYYY-MM-DD HH:MM:SS):", IDC_LBL_DATETIME, 18, 170, 140, 10, SS_LEFTNOWORDWRAP
     EDITTEXT        IDC_EDT_DATETIME, 160, 168, 180, 13, ES_AUTOHSCROLL
     
-    LTEXT           "Ä«¸Þ¶ó ¸ðµ¨:", IDC_LBL_CAMERA, 18, 190, 140, 10, SS_LEFTNOWORDWRAP
+    LTEXT           "Ä«ï¿½Þ¶ï¿½ ï¿½ï¿½:", IDC_LBL_CAMERA, 18, 190, 140, 10, SS_LEFTNOWORDWRAP
     EDITTEXT        IDC_EDT_CAMERA, 160, 188, 180, 13, ES_AUTOHSCROLL
     
-    LTEXT           "¼³¸í / Á¦¸ñ (Description):", IDC_LBL_DESC, 18, 210, 140, 10, SS_LEFTNOWORDWRAP
+    LTEXT           "ï¿½ï¿½ï¿½ï¿½ / ï¿½ï¿½ï¿½ï¿½ (Description):", IDC_LBL_DESC, 18, 210, 140, 10, SS_LEFTNOWORDWRAP
     EDITTEXT        IDC_EDT_DESC, 160, 208, 180, 13, ES_AUTOHSCROLL
     
-    LTEXT           "ÀÛ°¡ / ÀúÀÛ±ÇÀÚ (Artist):", IDC_LBL_ARTIST, 18, 230, 140, 10, SS_LEFTNOWORDWRAP
+    LTEXT           "ï¿½Û°ï¿½ / ï¿½ï¿½ï¿½Û±ï¿½ï¿½ï¿½ (Artist):", IDC_LBL_ARTIST, 18, 230, 140, 10, SS_LEFTNOWORDWRAP
     EDITTEXT        IDC_EDT_ARTIST, 160, 228, 180, 13, ES_AUTOHSCROLL
     
-    PUSHBUTTON      "¸ÞÅ¸µ¥ÀÌÅÍ ÀúÀå(&S)", IDC_BTN_SAVE_EXIF, 160, 252, 90, 16
-    PUSHBUTTON      "¿ø·¡´ë·Î", IDC_BTN_RESET_EXIF, 260, 252, 80, 16
+    PUSHBUTTON      "ï¿½ï¿½Å¸ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½(&S)", IDC_BTN_SAVE_EXIF, 160, 252, 90, 16
+    PUSHBUTTON      "ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½", IDC_BTN_RESET_EXIF, 260, 252, 80, 16
     
-    PUSHBUTTON      "ÀÌÀü", IDC_BTN_EXIF_PREV, 10, 282, 50, 16
-    PUSHBUTTON      "´ÙÀ½", IDC_BTN_EXIF_NEXT, 65, 282, 50, 16
-    DEFPUSHBUTTON   "´Ý±â", IDC_BTN_CLOSE_EXIF, 290, 282, 60, 16
+    PUSHBUTTON      "ï¿½ï¿½ï¿½ï¿½", IDC_BTN_EXIF_PREV, 10, 282, 50, 16
+    PUSHBUTTON      "ï¿½ï¿½ï¿½ï¿½", IDC_BTN_EXIF_NEXT, 65, 282, 50, 16
+    DEFPUSHBUTTON   "ï¿½Ý±ï¿½", IDC_BTN_CLOSE_EXIF, 290, 282, 60, 16
 END
 
 // Settings Dialog
 IDD_SETTINGS_DIALOG DIALOGEX 0, 0, 380, 345
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "È¯°æ¼³Á¤ - EasyPic"
-FONT 9, "¸¼Àº °íµñ", 400, 0, 0x1
+CAPTION "È¯ï¿½æ¼³ï¿½ï¿½ - EasyPic"
+FONT 9, "ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½", 400, 0, 0x1
 BEGIN
-    GROUPBOX        "Áö¿ø È®ÀåÀÚ ¿¬°á °ü¸® (36Á¾ Áö¿ø)", IDC_GRP_ASSOC, 10, 10, 360, 160
+    GROUPBOX        "ï¿½ï¿½ï¿½ï¿½ È®ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ (36ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½)", IDC_GRP_ASSOC, 10, 10, 360, 160
     
     CONTROL         "", IDC_LST_EXTENSIONS, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 18, 25, 344, 115
     
-    PUSHBUTTON      "ÀüÃ¼ ¼±ÅÃ", IDC_BTN_SELECT_ALL, 18, 147, 55, 15
-    PUSHBUTTON      "ÀüÃ¼ ÇØÁ¦", IDC_BTN_DESELECT_ALL, 78, 147, 55, 15
-    PUSHBUTTON      "¼±ÅÃ È®ÀåÀÚ ¿¬°á Àû¿ë", IDC_BTN_APPLY_ASSOC, 138, 147, 100, 15
-    PUSHBUTTON      "Win 11 ±âº»¾Û ¼³Á¤", IDC_BTN_WIN11_SETTINGS, 243, 147, 100, 15
+    PUSHBUTTON      "ï¿½ï¿½Ã¼ ï¿½ï¿½ï¿½ï¿½", IDC_BTN_SELECT_ALL, 18, 147, 55, 15
+    PUSHBUTTON      "ï¿½ï¿½Ã¼ ï¿½ï¿½ï¿½ï¿½", IDC_BTN_DESELECT_ALL, 78, 147, 55, 15
+    PUSHBUTTON      "ï¿½ï¿½ï¿½ï¿½ È®ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½", IDC_BTN_APPLY_ASSOC, 138, 147, 100, 15
+    PUSHBUTTON      "Win 11 ï¿½âº»ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½", IDC_BTN_WIN11_SETTINGS, 243, 147, 100, 15
     
-    GROUPBOX        "ºä¾î ÀÛµ¿ ¿É¼Ç", IDC_GRP_VIEWER, 10, 178, 360, 128
+    GROUPBOX        "ï¿½ï¿½ï¿½ ï¿½Ûµï¿½ ï¿½É¼ï¿½", IDC_GRP_VIEWER, 10, 178, 360, 128
     
-    LTEXT           "¸¶¿ì½º ÈÙ µ¿ÀÛ:", IDC_LBL_WHEEL, 20, 195, 90, 10, SS_LEFTNOWORDWRAP
+    LTEXT           "ï¿½ï¿½ï¿½ì½º ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½:", IDC_LBL_WHEEL, 20, 195, 90, 10, SS_LEFTNOWORDWRAP
     COMBOBOX        IDC_CMB_WHEEL_ACTION, 115, 193, 240, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     
-    LTEXT           "±âº» ÀÌ¹ÌÁö Å©±â:", IDC_LBL_DEFVIEW, 20, 215, 90, 10, SS_LEFTNOWORDWRAP
+    LTEXT           "ï¿½âº» ï¿½Ì¹ï¿½ï¿½ï¿½ Å©ï¿½ï¿½:", IDC_LBL_DEFVIEW, 20, 215, 90, 10, SS_LEFTNOWORDWRAP
     COMBOBOX        IDC_CMB_DEFAULT_VIEW, 115, 213, 240, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     
-    LTEXT           "¹è°æ »ö»ó Å×¸¶:", IDC_LBL_BG, 20, 235, 90, 10, SS_LEFTNOWORDWRAP
+    LTEXT           "ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ ï¿½×¸ï¿½:", IDC_LBL_BG, 20, 235, 90, 10, SS_LEFTNOWORDWRAP
     COMBOBOX        IDC_CMB_BG_COLOR, 115, 233, 240, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     
-    AUTOCHECKBOX    "»çÁø ÃÔ¿µ ¹æÇâ(EXIF È¸Àü ¸ÞÅ¸µ¥ÀÌÅÍ)¿¡ µû¶ó ÀÚµ¿ È¸Àü", IDC_CHK_AUTO_ROTATE, 20, 258, 320, 12
-    AUTOCHECKBOX    "È­¸é ÁÂÃø »ó´Ü¿¡ ÀÌ¹ÌÁö Á¤º¸ ¿À¹ö·¹ÀÌ Ç¥½Ã (´ÜÃàÅ°: O)", IDC_CHK_SHOW_OVERLAY, 20, 276, 320, 12
+    AUTOCHECKBOX    "ï¿½ï¿½ï¿½ï¿½ ï¿½Ô¿ï¿½ ï¿½ï¿½ï¿½ï¿½(EXIF È¸ï¿½ï¿½ ï¿½ï¿½Å¸ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½)ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ ï¿½Úµï¿½ È¸ï¿½ï¿½", IDC_CHK_AUTO_ROTATE, 20, 258, 320, 12
+    AUTOCHECKBOX    "È­ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½Ü¿ï¿½ ï¿½Ì¹ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ Ç¥ï¿½ï¿½ (ï¿½ï¿½ï¿½ï¿½Å°: O)", IDC_CHK_SHOW_OVERLAY, 20, 276, 320, 12
     
-    PUSHBUTTON      "Å½»ö±â »õ·Î°íÄ§", IDC_BTN_REFRESH_SHELL, 10, 316, 75, 16
-    DEFPUSHBUTTON   "È®ÀÎ", IDC_BTN_SETTINGS_OK, 245, 316, 55, 16
-    PUSHBUTTON      "Ãë¼Ò", IDC_BTN_SETTINGS_CANCEL, 305, 316, 55, 16
+    PUSHBUTTON      "Å½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½Î°ï¿½Ä§", IDC_BTN_REFRESH_SHELL, 10, 316, 75, 16
+    DEFPUSHBUTTON   "È®ï¿½ï¿½", IDC_BTN_SETTINGS_OK, 245, 316, 55, 16
+    PUSHBUTTON      "ï¿½ï¿½ï¿½", IDC_BTN_SETTINGS_CANCEL, 305, 316, 55, 16
 END
 
 // Version Information
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION     1,4,2,0
-PRODUCTVERSION  1,4,2,0
+FILEVERSION     1,4,3,0
+PRODUCTVERSION  1,4,3,0
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 FILEFLAGS       0x0L
 FILEOS          VOS_NT_WINDOWS32
@@ -86,13 +86,13 @@ BEGIN
         BLOCK "041204b0"
         BEGIN
             VALUE "CompanyName",      "ai-open.kr"
-            VALUE "FileDescription",  "EasyPic - ÃÊ°í¼Ó ½º¸¶Æ® ÀÌ¹ÌÁö ºä¾î"
-            VALUE "FileVersion",      "1.4.2.0"
+            VALUE "FileDescription",  "EasyPic - ï¿½Ê°ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½Æ® ï¿½Ì¹ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½"
+            VALUE "FileVersion",      "1.4.3.0"
             VALUE "InternalName",     "EasyPic"
             VALUE "LegalCopyright",   "Copyright (C) 2026 ai-open.kr"
             VALUE "OriginalFilename", "EasyPic.exe"
             VALUE "ProductName",      "EasyPic"
-            VALUE "ProductVersion",   "1.4.2"
+            VALUE "ProductVersion",   "1.4.3"
         END
     END
     BLOCK "VarFileInfo"
