@@ -356,13 +356,16 @@ void MainWindow::LoadCurrentFile() {
         return;
     }
 
-    int idx1 = -1, idx2 = -1;
-    GetVisibleIndices(idx1, idx2);
-
     if (m_animTimerId) {
         KillTimer(m_hWnd, m_animTimerId);
         m_animTimerId = 0;
     }
+
+    int cur = m_fileList.GetCurrentIndex();
+    if (cur < 0) cur = 0;
+
+    int idx1 = cur;
+    int idx2 = -1;
 
     // 첫 번째 이미지 로드
     const FileItem* item1 = m_fileList.GetItemAt(idx1);
@@ -372,15 +375,35 @@ void MainWindow::LoadCurrentFile() {
         m_currentImage.reset();
     }
 
-    // 2페이지 모드인 경우 두 번째 이미지 로드
-    if (idx2 >= 0) {
-        const FileItem* item2 = m_fileList.GetItemAt(idx2);
-        if (item2) {
-            m_secondImage = ImageEngine::Instance().LoadItem(*item2);
-            m_secondIndex = idx2;
-        } else {
+    // 로드된 실제 이미지를 바탕으로 2페이지/와이드 여부 판별
+    if (m_comicTwoPage && m_currentImage) {
+        if (m_comicSplitWide && IsCurrentWideImage()) {
+            // 와이드(2페이지 합본) 이미지는 1장에 2페이지가 있으므로 단독 분할 렌더링
+            idx2 = -1;
             m_secondImage.reset();
             m_secondIndex = -1;
+        } else if (m_comicCoverFirst && cur == 0) {
+            // 첫 장 표지는 1장 단독
+            idx2 = -1;
+            m_secondImage.reset();
+            m_secondIndex = -1;
+        } else {
+            // 2페이지 짝 맞춤 로딩
+            int pairStart = m_comicCoverFirst ? (((cur - 1) / 2) * 2 + 1) : ((cur / 2) * 2);
+            if (pairStart + 1 < count) {
+                idx2 = pairStart + 1;
+                const FileItem* item2 = m_fileList.GetItemAt(idx2);
+                if (item2) {
+                    m_secondImage = ImageEngine::Instance().LoadItem(*item2);
+                    m_secondIndex = idx2;
+                } else {
+                    m_secondImage.reset();
+                    m_secondIndex = -1;
+                }
+            } else {
+                m_secondImage.reset();
+                m_secondIndex = -1;
+            }
         }
     } else {
         m_secondImage.reset();
@@ -392,16 +415,16 @@ void MainWindow::LoadCurrentFile() {
     m_flipH = false;
     m_flipV = false;
 
-    // EXIF 메타데이터 로드 (일반 파일 모드)
-    if (item1 && !item1->isFromArchive) {
+    // EXIF 메타데이터 로드 (상세 정보 오버레이가 켜져 있거나 대화상자가 열려있을 때만 스마트 로드)
+    if (item1 && !item1->isFromArchive && (m_showDetailedExif || ExifDialog::IsOpen())) {
         ExifManager::Instance().LoadExif(item1->filePath, m_currentExif);
         if (ExifDialog::IsOpen()) {
             ExifDialog::UpdatePath(item1->filePath);
         }
     }
 
-    // 프리페칭 요청 (앞뒤 4개 아이템)
-    auto prefetchItems = m_fileList.GetAdjacentItems(4);
+    // 프리페칭 요청 (앞뒤 2개 아이템으로 안정화하여 디스크 병목 방어)
+    auto prefetchItems = m_fileList.GetAdjacentItems(2);
     ImageEngine::Instance().RequestPrefetchItems(prefetchItems);
 
     RecalculateLayout();

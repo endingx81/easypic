@@ -77,35 +77,34 @@ private:
     ImageEngine();
     ~ImageEngine();
 
-    // WIC를 통한 파일 디코딩
-    std::shared_ptr<LoadedImage> DecodeFileInternal(const std::wstring& path);
+    // WIC를 통한 파일 디코딩 (스레드별 독립 WIC Factory 전달)
+    std::shared_ptr<LoadedImage> DecodeFileInternal(const std::wstring& path, IWICImagingFactory* pFactory);
 
-    // WIC를 통한 메모리 디코딩
-    std::shared_ptr<LoadedImage> DecodeMemoryInternal(const void* pData, size_t size, const std::wstring& displayPath);
+    // WIC를 통한 메모리 디코딩 (스레드별 독립 WIC Factory 전달)
+    std::shared_ptr<LoadedImage> DecodeMemoryInternal(const void* pData, size_t size, const std::wstring& displayPath, IWICImagingFactory* pFactory);
 
     // IWICBitmapDecoder 공통 프레임 디코더
-    std::shared_ptr<LoadedImage> DecodeDecoderInternal(IWICBitmapDecoder* pDecoder, const std::wstring& displayPath, ULONGLONG fileSize);
+    std::shared_ptr<LoadedImage> DecodeDecoderInternal(IWICBitmapDecoder* pDecoder, const std::wstring& displayPath, ULONGLONG fileSize, IWICImagingFactory* pFactory);
 
     // 백그라운드 프리페치 스레드 루프
     void PrefetchWorkerLoop();
 
     std::atomic<bool> m_autoRotate{true};
 
+    // 메인 UI 스레드(STA) 전용 WIC Factory
     IWICImagingFactory* m_pWICFactory = nullptr;
-
-    // WIC 디코딩 스레드 동기화 락
-    std::mutex m_decodeLock;
 
     // LRU 캐시
     std::mutex m_cacheLock;
     std::unordered_map<std::wstring, std::shared_ptr<LoadedImage>> m_cache;
     std::vector<std::wstring> m_lruKeys;
-    const size_t MAX_CACHE_COUNT = 16; // 2페이지 만화 모드를 위해 캐시 개수 16개로 상향
+    const size_t MAX_CACHE_COUNT = 16;
 
     // 프리페치 큐 & 스레드
     std::mutex m_queueLock;
     std::vector<FileItem> m_prefetchItemQueue;
     std::thread m_prefetchThread;
     std::atomic<bool> m_stopThread{false};
+    std::atomic<bool> m_cancelCurrentPrefetch{false};
     HANDLE m_hQueueEvent = nullptr;
 };

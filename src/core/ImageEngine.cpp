@@ -28,6 +28,7 @@ bool ImageEngine::Initialize() {
 
     m_hQueueEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     m_stopThread = false;
+    m_cancelCurrentPrefetch = false;
     m_prefetchThread = std::thread(&ImageEngine::PrefetchWorkerLoop, this);
 
     return true;
@@ -35,6 +36,7 @@ bool ImageEngine::Initialize() {
 
 void ImageEngine::Shutdown() {
     m_stopThread = true;
+    m_cancelCurrentPrefetch = true;
     if (m_hQueueEvent) {
         SetEvent(m_hQueueEvent);
     }
@@ -61,7 +63,9 @@ void ImageEngine::ClearCache() {
 }
 
 std::shared_ptr<LoadedImage> ImageEngine::LoadImageFile(const std::wstring& path) {
-    // 1. 캐시 조회
+    if (path.empty()) return nullptr;
+
+    // 1. 캐시 조회 (0ms)
     {
         std::lock_guard<std::mutex> lock(m_cacheLock);
         auto it = m_cache.find(path);
@@ -75,8 +79,8 @@ std::shared_ptr<LoadedImage> ImageEngine::LoadImageFile(const std::wstring& path
         }
     }
 
-    // 2. 캐시에 없으면 동기 디코딩
-    auto img = DecodeFileInternal(path);
+    // 2. 캐시에 없으면 메인 스레드 전용 WIC Factory로 즉각 동기 디코딩 (논블로킹)
+    auto img = DecodeFileInternal(path, m_pWICFactory);
     if (img) {
         std::lock_guard<std::mutex> lock(m_cacheLock);
         if (m_lruKeys.size() >= MAX_CACHE_COUNT) {
@@ -135,9 +139,9 @@ std::shared_ptr<LoadedImage> ImageEngine::LoadFromZip(const std::wstring& zipPat
         return nullptr;
     }
 
-    // 3. 메모리 버퍼 디코딩
+    // 3. 메모리 버퍼 디코딩 (메인 스레드 팩토리 사용)
     std::wstring displayPath = zipPath + L"|" + innerName;
-    auto img = DecodeMemoryInternal(pBuf, extractedSize, displayPath);
+    auto img = DecodeMemoryInternal(pBuf, extractedSize, displayPath, m_pWICFactory);
     mz_free(pBuf);
 
     if (img) {
@@ -158,7 +162,7 @@ std::shared_ptr<LoadedImage> ImageEngine::LoadFromZip(const std::wstring& zipPat
 }
 
 std::shared_ptr<LoadedImage> ImageEngine::DecodeMemory(const void* pData, size_t size, const std::wstring& displayPath) {
-    return DecodeMemoryInternal(pData, size, displayPath);
+    return DecodeMemoryInternal(pData, size, displayPath, m_pWICFactory);
 }
 
 void ImageEngine::RequestPrefetch(const std::vector<std::wstring>& paths) {
@@ -179,6 +183,7 @@ void ImageEngine::RequestPrefetchItems(const std::vector<FileItem>& items) {
     {
         std::lock_guard<std::mutex> lock(m_queueLock);
         m_prefetchItemQueue = items;
+        m_cancelCurrentPrefetch = true; // 이전 큐 진행 중단 신호
     }
     if (m_hQueueEvent) {
         SetEvent(m_hQueueEvent);
@@ -186,8 +191,17 @@ void ImageEngine::RequestPrefetchItems(const std::vector<FileItem>& items) {
 }
 
 void ImageEngine::PrefetchWorkerLoop() {
-    // COM 멀티스레드 초기화
+    // 1. 워커 스레드 전용 COM MTA 초기화
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+
+    // 2. 워커 스레드 전용 독립 WIC Factory 생성 (메인 STA 스레드와 COM 경계 완전 격리)
+    IWICImagingFactory* pWorkerFactory = nullptr;
+    HRESULT hr = CoCreateInstance(
+        CLSID_WICImagingFactory,
+        nullptr,
+        CLSCTX_INPROC_SERVER,
+        IID_PPV_ARGS(&pWorkerFactory)
+    );
 
     while (!m_stopThread) {
         WaitForSingleObject(m_hQueueEvent, 200);
@@ -198,10 +212,13 @@ void ImageEngine::PrefetchWorkerLoop() {
             std::lock_guard<std::mutex> lock(m_queueLock);
             localQueue = m_prefetchItemQueue;
             m_prefetchItemQueue.clear();
+            m_cancelCurrentPrefetch = false;
         }
 
+        if (localQueue.empty() || !pWorkerFactory) continue;
+
         for (const auto& item : localQueue) {
-            if (m_stopThread) break;
+            if (m_stopThread || m_cancelCurrentPrefetch) break;
 
             std::wstring cacheKey = item.isFromArchive ?
                 (item.filePath + L"#" + std::to_wstring(item.archiveEntryIndex)) : item.filePath;
@@ -228,16 +245,16 @@ void ImageEngine::PrefetchWorkerLoop() {
                         mz_zip_reader_end(&zip);
                         if (pBuf && extractedSize > 0) {
                             std::wstring displayPath = item.filePath + L"|" + item.displayName;
-                            img = DecodeMemoryInternal(pBuf, extractedSize, displayPath);
+                            img = DecodeMemoryInternal(pBuf, extractedSize, displayPath, pWorkerFactory);
                             mz_free(pBuf);
                         }
                     }
                 }
             } else {
-                img = DecodeFileInternal(item.filePath);
+                img = DecodeFileInternal(item.filePath, pWorkerFactory);
             }
 
-            if (img && !m_stopThread) {
+            if (img && !m_stopThread && !m_cancelCurrentPrefetch) {
                 std::lock_guard<std::mutex> lock(m_cacheLock);
                 if (m_cache.find(cacheKey) == m_cache.end()) {
                     if (m_lruKeys.size() >= MAX_CACHE_COUNT) {
@@ -250,6 +267,11 @@ void ImageEngine::PrefetchWorkerLoop() {
                 }
             }
         }
+    }
+
+    if (pWorkerFactory) {
+        pWorkerFactory->Release();
+        pWorkerFactory = nullptr;
     }
 
     CoUninitialize();
@@ -296,6 +318,8 @@ static bool CheckAlpha(HBITMAP hBmp, UINT width, UINT height, bool& outHasAlpha)
 
 static HBITMAP CreateHBITMAPFromWIC(IWICImagingFactory* pFactory, IWICBitmapSource* pSource, UINT width, UINT height, bool& outHasAlpha) {
     outHasAlpha = false;
+    if (!pFactory || !pSource) return nullptr;
+
     IWICFormatConverter* pConverter = nullptr;
     HRESULT hr = pFactory->CreateFormatConverter(&pConverter);
     if (FAILED(hr)) return nullptr;
@@ -442,8 +466,8 @@ static HBITMAP ApplyOrientationDirect(HBITMAP hSrc, UINT srcW, UINT srcH, int or
     return hDst;
 }
 
-std::shared_ptr<LoadedImage> ImageEngine::DecodeDecoderInternal(IWICBitmapDecoder* pDecoder, const std::wstring& displayPath, ULONGLONG fileSize) {
-    if (!pDecoder) return nullptr;
+std::shared_ptr<LoadedImage> ImageEngine::DecodeDecoderInternal(IWICBitmapDecoder* pDecoder, const std::wstring& displayPath, ULONGLONG fileSize, IWICImagingFactory* pFactory) {
+    if (!pDecoder || !pFactory) return nullptr;
 
     UINT frameCount = 0;
     pDecoder->GetFrameCount(&frameCount);
@@ -499,7 +523,7 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeDecoderInternal(IWICBitmapDecode
         }
 
         bool frameHasAlpha = false;
-        HBITMAP hBmp = CreateHBITMAPFromWIC(m_pWICFactory, pFrame, w, h, frameHasAlpha);
+        HBITMAP hBmp = CreateHBITMAPFromWIC(pFactory, pFrame, w, h, frameHasAlpha);
 
         // EXIF 자동 회전 적용
         if (m_autoRotate && hBmp && i == 0 && loaded->orientation > 1) {
@@ -543,9 +567,8 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeDecoderInternal(IWICBitmapDecode
     return loaded;
 }
 
-std::shared_ptr<LoadedImage> ImageEngine::DecodeFileInternal(const std::wstring& path) {
-    std::lock_guard<std::mutex> lock(m_decodeLock);
-    if (path.empty()) return nullptr;
+std::shared_ptr<LoadedImage> ImageEngine::DecodeFileInternal(const std::wstring& path, IWICImagingFactory* pFactory) {
+    if (path.empty() || !pFactory) return nullptr;
 
     if (FileList::IsMediaOrVideoExtension(path)) {
         return nullptr;
@@ -586,12 +609,8 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeFileInternal(const std::wstring&
         }
     }
 
-    if (!m_pWICFactory) {
-        return nullptr;
-    }
-
     IWICBitmapDecoder* pDecoder = nullptr;
-    HRESULT hr = m_pWICFactory->CreateDecoderFromFilename(
+    HRESULT hr = pFactory->CreateDecoderFromFilename(
         path.c_str(),
         nullptr,
         GENERIC_READ,
@@ -629,17 +648,16 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeFileInternal(const std::wstring&
         fileSize = li.QuadPart;
     }
 
-    auto loaded = DecodeDecoderInternal(pDecoder, path, fileSize);
+    auto loaded = DecodeDecoderInternal(pDecoder, path, fileSize, pFactory);
     pDecoder->Release();
     return loaded;
 }
 
-std::shared_ptr<LoadedImage> ImageEngine::DecodeMemoryInternal(const void* pData, size_t size, const std::wstring& displayPath) {
-    std::lock_guard<std::mutex> lock(m_decodeLock);
-    if (!pData || size == 0 || !m_pWICFactory) return nullptr;
+std::shared_ptr<LoadedImage> ImageEngine::DecodeMemoryInternal(const void* pData, size_t size, const std::wstring& displayPath, IWICImagingFactory* pFactory) {
+    if (!pData || size == 0 || !pFactory) return nullptr;
 
     IWICStream* pStream = nullptr;
-    HRESULT hr = m_pWICFactory->CreateStream(&pStream);
+    HRESULT hr = pFactory->CreateStream(&pStream);
     if (FAILED(hr) || !pStream) return nullptr;
 
     hr = pStream->InitializeFromMemory((BYTE*)pData, (DWORD)size);
@@ -649,7 +667,7 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeMemoryInternal(const void* pData
     }
 
     IWICBitmapDecoder* pDecoder = nullptr;
-    hr = m_pWICFactory->CreateDecoderFromStream(
+    hr = pFactory->CreateDecoderFromStream(
         pStream,
         nullptr,
         WICDecodeMetadataCacheOnDemand,
@@ -661,7 +679,7 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeMemoryInternal(const void* pData
         return nullptr;
     }
 
-    auto loaded = DecodeDecoderInternal(pDecoder, displayPath, (ULONGLONG)size);
+    auto loaded = DecodeDecoderInternal(pDecoder, displayPath, (ULONGLONG)size, pFactory);
     pDecoder->Release();
     pStream->Release();
     return loaded;
