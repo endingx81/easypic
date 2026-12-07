@@ -53,6 +53,7 @@ HMENU MenuHelper::CreateImageContextMenu(int dpi, bool comicTwoPage, bool comicR
     AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
 
     // 6. 설정 및 종료
+    AppendMenuW(hMenu, MF_STRING, IDM_CHECK_UPDATE, L"업데이트 확인 (&U)...");
     AppendMenuW(hMenu, MF_STRING, IDM_SETTINGS, L"환경설정 (확장자 연결 / 동작) (&S)...");
     AppendMenuW(hMenu, MF_STRING, IDM_EXIT, L"종료 (&X)\tEsc");
 

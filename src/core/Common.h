@@ -61,4 +61,5 @@ struct AppConfig {
     bool showOverlayInfo = true;
     bool smoothScaling = true;
     bool autoRotateExif = true; // 촬영 방향(EXIF Orientation)에 따른 자동 회전
+    bool registerShellContextMenu = true; // 탐색기 우클릭 메뉴 등록 (설치 시 기본 적용)
 };

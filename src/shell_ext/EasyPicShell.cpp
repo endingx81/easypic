@@ -626,10 +626,8 @@ STDAPI DllRegisterServer() {
     // 2. Shell Extensions Approved 등록 (Windows 셸 보안 정책 즉각 승인)
     SetRegString(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions\\Approved", CLSID_EasyPicShellExt_String, L"EasyPic Shell Extension");
 
-    // 3. HKCU\Software\Classes\*\ShellEx\ContextMenuHandlers\EasyPic (탐색기 재시작 없이 0초 즉시 로드)
-    SetRegString(HKEY_CURRENT_USER, L"Software\\Classes\\*\\ShellEx\\ContextMenuHandlers\\EasyPic", L"", CLSID_EasyPicShellExt_String);
-
-    // 4. SystemFileAssociations\image\ShellEx\ContextMenuHandlers\EasyPic
+    // 3. 구버전 전역(*) 핸들러 제거 및 SystemFileAssociations\image 등록
+    DeleteRegTree(HKEY_CURRENT_USER, L"Software\\Classes\\*\\ShellEx\\ContextMenuHandlers\\EasyPic");
     SetRegString(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\ShellEx\\ContextMenuHandlers\\EasyPic", L"", CLSID_EasyPicShellExt_String);
 
     // 5. 지원 포맷 각각의 ShellEx\ContextMenuHandlers 등록

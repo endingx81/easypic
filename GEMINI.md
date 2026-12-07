@@ -37,9 +37,9 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
 - **설치 프로그램(Setup.exe) 생성 시 외부 도구 탐색 낭비 금지 및 EasyInstall 표준 파이프라인 준수**:
   - **방지 원칙 (표준 배포 패키징 파이프라인)**:
     1. **단일 설치 파일 빌더 절대 경로**:  
-       `& "D:\coding\visualstudio\easyinstall\bin\Release\easyinstall.exe" -i "<입력_바이너리_또는_폴더>" -o "<출력경로>\EasyPicSetup.exe" -n "EasyPic" -v "<버전>" -p "ai-open.kr" -m "EasyPic.exe"`
+       `& "D:\coding\visualstudio\easyinstall\bin\Release\easyinstall.exe" -i "<입력_바이너리_또는_폴더>" -o "<프로젝트_경로>\dist\EasyPic_v<버전>_Setup.exe" -n "EasyPic" -v "<버전>" -p "ai-open.kr" -m "EasyPic.exe"`
     2. **무설치 포터블 압축 아카이브 생성**:  
-       `powershell -Command "Compress-Archive -Path '<바이너리_경로>' -DestinationPath '<출력경로>\EasyPic_Portable.zip' -Force"`
+       `powershell -Command "Compress-Archive -Path '<바이너리_경로>' -DestinationPath '<프로젝트_경로>\dist\EasyPic_v<버전>_Portable.zip' -Force"`
     3. 설치 파일 생성 요구 시 타사 도구(`iscc`, `makensis` 등)를 일절 찾지 말고, 위 `easyinstall.exe` 절대 경로를 이용하여 즉시 1초 만에 원스톱으로 빌드할 것.
 
 ### 🛠️ 도구 사용 실수 방지: 줄 번호 포함 금지
@@ -529,3 +529,11 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
      - WIC FormatConverter(`GUID_WICPixelFormat32bppBGRA`)는 GIF의 투명 인덱스를 이미 `a == 0`으로 정확히 변환하므로, 불안정한 외부 메타데이터 쿼리에 의존하지 말고 순수 픽셀의 알파 값(`a > 0`일 때만 캔버스 덮어쓰기)을 기준으로 합성하여 검은 얼룩 왜곡을 100% 배제할 것.
   4. **고화질/대용량 GIF 메모리 예산(RAM Budget 512MB) 안전 가드**:
      - 1080p 고화질 GIF 수백 프레임 로드 시 메모리 고갈(OOM) 및 GDI 크래시를 방지하기 위해, 최대 512MB 메모리 예산 내에서 프레임 수를 동적으로 제한하여 시스템 안정성을 100% 보장할 것.
+
+### 🗂️ Win32 탭 대화상자(`SysTabControl32`) 테마 통합 및 셸 확장 선택적 등록 원칙
+- **Tab Control 테마 배경 불일치 방지 (`DS_CONTROL` + `ETDT_ENABLETAB`)**:
+  - `SysTabControl32` 위에 일반 컨트롤을 직접 형제로 겹치면 탭 본문(흰색) 위에 회색 라벨/체크박스 사각형이 도드라져 보임.
+  - 각 탭 페이지를 `WS_CHILD | DS_CONTROL` + `WS_EX_CONTROLPARENT` 속성의 자식 다이얼로그(`CreateDialogW`)로 분리하고 `EnableThemeDialogTexture(hPage, ETDT_ENABLETAB)`를 적용한 뒤, `TabCtrl_AdjustRect(hTab, FALSE, &rcTab)` 영역에 `HWND_TOP`으로 배치하면 Windows 10/11 탭 테마와 완벽히 어우러진 UI를 구성할 수 있음.
+- **이미지 전용 셸 확장 전역 `*` 등록 배제 및 설정 토글 일원화**:
+  - 이미지 뷰어 셸 확장(`EasyPicShell.dll`)을 `Software\Classes\*\ShellEx\ContextMenuHandlers`에 등록하면 `.txt`, `.zip`, `.exe` 등 비이미지 파일 우클릭 시에도 불필요하게 DLL이 로드됨.
+  - `SystemFileAssociations\image` 및 지원 확장자 목록(`SystemFileAssociations\<ext>`, `<ext>`)에만 등록하고, 환경설정 체크박스(`RegisterShellContextMenu`)에 따라 등록/해제 및 `SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, ...)`를 단 1회 자동 호출하여 별도의 '탐색기 새로고침' 버튼 없이도 즉각 반영되도록 구현할 것.

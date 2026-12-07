@@ -35,6 +35,7 @@
 
 #define IDM_SETTINGS                    250
 #define IDM_EXIT                        251
+#define IDM_CHECK_UPDATE                252
 #define IDM_IMAGE_EDIT                  260
 
 // Comic View Commands
@@ -83,7 +84,14 @@
 #define IDC_LBL_DEFVIEW                 415
 #define IDC_LBL_BG                      416
 #define IDC_CHK_SHOW_OVERLAY            417
-#define IDC_BTN_REFRESH_SHELL           418
+#define IDD_SETTINGS_TAB_ASSOC          420
+#define IDD_SETTINGS_TAB_VIEWER         421
+#define IDC_TAB_SETTINGS                422
+#define IDC_CHK_SHELL_CONTEXT_MENU      423
+#define IDC_GRP_SHELL_MENU              424
+#define IDC_LBL_SHELL_HINT              425
+#define IDC_GRP_VIEW_INPUT              426
+#define IDC_GRP_VIEW_OPTIONS            427
 
 // Batch Editor Controls
 #define IDC_BATCH_LIST                  501

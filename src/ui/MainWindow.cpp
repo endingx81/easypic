@@ -2,6 +2,7 @@
 #include "ExifDialog.h"
 #include "SettingsDialog.h"
 #include "ImageBatchDialog.h"
+#include "../../../common/AiOpenUpdater.h"
 #include <commdlg.h>
 
 MainWindow& MainWindow::Instance() {
@@ -984,6 +985,9 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
             }
             break;
         }
+        case IDM_CHECK_UPDATE:
+            AiOpenUpdater::CheckAndUpdateAsync(hWnd, L"easypic", L"EasyPic", L"1.4.6");
+            break;
         case IDM_SETTINGS: {
             AppConfig oldConfig = m_config;
             if (SettingsDialog::Show(hWnd, m_config) == IDOK) {

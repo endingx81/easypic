@@ -88,24 +88,27 @@ static bool DeleteRegKeyRecursive(HKEY hRoot, const std::wstring& subKey) {
     return RegDeleteKeyW(hRoot, subKey.c_str()) == ERROR_SUCCESS;
 }
 
-static void NotifyShellRefresh() {
+void FileAssociation::NotifyShellRefresh() {
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 }
 
-static void RegisterShellExtensionDll(bool reg) {
-    std::wstring exeDir = FileAssociation::GetExecutableDir();
-    std::wstring dllPath = exeDir + L"\\EasyPicShell.dll";
-    if (!PathFileExistsW(dllPath.c_str())) return;
+bool FileAssociation::IsShellContextMenuRegistered() {
+    const wchar_t* clsidStr = L"{C6362C0B-9764-4CE1-B34D-EA5970696301}";
+    HKEY hKey = nullptr;
+    std::wstring clsidKey = std::wstring(L"Software\\Classes\\CLSID\\") + clsidStr + L"\\InprocServer32";
+    bool hasClsid = (RegOpenKeyExW(HKEY_CURRENT_USER, clsidKey.c_str(), 0, KEY_READ, &hKey) == ERROR_SUCCESS);
+    if (hKey) RegCloseKey(hKey);
 
-    HMODULE hDll = LoadLibraryW(dllPath.c_str());
-    if (hDll) {
-        typedef HRESULT(STDAPICALLTYPE* LPFNREG)();
-        LPFNREG pfn = (LPFNREG)GetProcAddress(hDll, reg ? "DllRegisterServer" : "DllUnregisterServer");
-        if (pfn) {
-            pfn();
-        }
-        FreeLibrary(hDll);
-    }
+    hKey = nullptr;
+    bool hasHandler = (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\ShellEx\\ContextMenuHandlers\\EasyPic", 0, KEY_READ, &hKey) == ERROR_SUCCESS);
+    if (hKey) RegCloseKey(hKey);
+
+    if (hasClsid && hasHandler) return true;
+
+    hKey = nullptr;
+    bool hasFallback = (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\shell\\EasyPic", 0, KEY_READ, &hKey) == ERROR_SUCCESS);
+    if (hKey) RegCloseKey(hKey);
+    return hasFallback;
 }
 
 bool FileAssociation::RegisterShellContextMenu(bool notify) {
@@ -117,8 +120,8 @@ bool FileAssociation::RegisterShellContextMenu(bool notify) {
     bool hasDll = (PathFileExistsW(dllPath.c_str()) != FALSE);
 
     if (hasDll) {
-        // 1. EasyPicShell.dll DllRegisterServer 명시적 실행
-        RegisterShellExtensionDll(true);
+        // 1. 기존 구버전 전역(*) 핸들러 정리 (비이미지 파일 우클릭 시 불필요한 DLL 로드 방지)
+        DeleteRegKeyRecursive(HKEY_CURRENT_USER, L"Software\\Classes\\*\\ShellEx\\ContextMenuHandlers\\EasyPic");
 
         // 2. Shell Extensions Approved 등록 (Windows 셸 보안 정책 즉각 승인)
         SetRegValueString(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions\\Approved", clsidStr, L"EasyPic Shell Extension");
@@ -126,17 +129,15 @@ bool FileAssociation::RegisterShellContextMenu(bool notify) {
         // 탐색기 우클릭 메뉴에서 불필요한 Windows 기본 이미지 회전("오른쪽으로 회전", "왼쪽으로 회전") 메뉴 차단/삭제
         SetRegValueString(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions\\Blocked", L"{FFE2A43C-56B9-4bf5-9A79-CC6D4285608A}", L"Windows Photo Viewer Image Verbs (Rotate)");
 
-        // 3. EasyPicShell.dll COM InProcServer 레지스트리 보강
+        // 3. EasyPicShell.dll COM InProcServer 레지스트리 등록
         std::wstring clsidKey = std::wstring(L"Software\\Classes\\CLSID\\") + clsidStr;
         SetRegValueString(HKEY_CURRENT_USER, clsidKey, L"", L"EasyPic Shell Context Menu");
         SetRegValueString(HKEY_CURRENT_USER, clsidKey + L"\\InprocServer32", L"", dllPath);
         SetRegValueString(HKEY_CURRENT_USER, clsidKey + L"\\InprocServer32", L"ThreadingModel", L"Apartment");
 
-        // 4. 탐색기 재시작 없이 0초 즉시 반영을 위한 전역 및 범용 ContextMenuHandlers 등록
-        SetRegValueString(HKEY_CURRENT_USER, L"Software\\Classes\\*\\ShellEx\\ContextMenuHandlers\\EasyPic", L"", clsidStr);
+        // 4. 이미지 공통 및 전체 지원 확장자에 대해 ContextMenuHandlers 등록
         SetRegValueString(HKEY_CURRENT_USER, L"Software\\Classes\\SystemFileAssociations\\image\\ShellEx\\ContextMenuHandlers\\EasyPic", L"", clsidStr);
 
-        // 5. 전체 36종 개별 지원 확장자에 대해 ContextMenuHandlers 등록 및 기존 텍스트 메뉴 정리
         auto allExts = GetSupportedExtensions();
         for (const auto& item : allExts) {
             std::wstring sfaShellEx = L"Software\\Classes\\SystemFileAssociations\\" + item.ext + L"\\ShellEx\\ContextMenuHandlers\\EasyPic";
@@ -180,9 +181,6 @@ bool FileAssociation::RegisterShellContextMenu(bool notify) {
 }
 
 bool FileAssociation::UnregisterShellContextMenu(bool notify) {
-    // 1. EasyPicShell.dll DllUnregisterServer 명시적 실행
-    RegisterShellExtensionDll(false);
-
     const wchar_t* clsidStr = L"{C6362C0B-9764-4CE1-B34D-EA5970696301}";
 
     // Approved 키 값 삭제
@@ -324,6 +322,15 @@ bool FileAssociation::RegisterAll() {
         RegisterExtension(item.ext);
     }
     RegisterShellContextMenu(false); // 내부 중복 갱신 억제
+
+    // 설치 시 기본값으로 우클릭 메뉴 등록 상태를 Settings에 반영
+    HKEY hSettingsKey = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\EasyPic\\Settings", 0, nullptr, REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, nullptr, &hSettingsKey, nullptr) == ERROR_SUCCESS) {
+        DWORD dwVal = 1;
+        RegSetValueExW(hSettingsKey, L"RegisterShellContextMenu", 0, REG_DWORD, (const BYTE*)&dwVal, sizeof(DWORD));
+        RegCloseKey(hSettingsKey);
+    }
+
     NotifyShellRefresh();            // 전체 등록 완료 후 단 1회만 최종 갱신
     return true;
 }
@@ -352,9 +359,4 @@ void FileAssociation::OpenWindowsDefaultAppsSettings() {
     if ((INT_PTR)hInst <= 32) {
         ShellExecuteW(nullptr, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
     }
-}
-
-void FileAssociation::RestartExplorer() {
-    // 탐색기 프로세스를 강제 종료하지 않고, 안전하게 셸 환경 캐시 플러시 및 갱신 브로드캐스트 수행
-    NotifyShellRefresh();
 }

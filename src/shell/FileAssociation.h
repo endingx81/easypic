@@ -27,9 +27,10 @@ public:
     static bool RegisterAll();
     static bool UnregisterAll();
 
-    // 탐색기 우클릭 "EasyPic으로 보기" 셸 메뉴 등록 / 해제
+    // 탐색기 우클릭 "EasyPic으로 보기" 셸 메뉴 등록 / 해제 / 상태 확인
     static bool RegisterShellContextMenu(bool notify = true);
     static bool UnregisterShellContextMenu(bool notify = true);
+    static bool IsShellContextMenuRegistered();
 
     // Windows 11 기본 앱 설정 페이지 열기
     static void OpenWindowsDefaultAppsSettings();
@@ -37,6 +38,6 @@ public:
     // 앱 기능 및 ProgID 등록
     static bool RegisterCapabilities();
 
-    // 열려 있는 탐색기 프로세스를 부드럽게 재시동하여 셸 확장 즉각 반영
-    static void RestartExplorer();
+    // 셸 연결 변경 캐시 갱신 알림
+    static void NotifyShellRefresh();
 };

@@ -2,6 +2,7 @@
 #include <commctrl.h>
 #include "resource.h"
 
+#pragma code_page(65001)
 LANGUAGE LANG_KOREAN, SUBLANG_DEFAULT
 
 // Application Icon
@@ -10,71 +11,87 @@ IDI_APP_ICON ICON "EasyPic.ico"
 // EXIF View & Edit Dialog
 IDD_EXIF_DIALOG DIALOGEX 0, 0, 360, 310
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "EXIF ��Ÿ������ �� �� ����"
-FONT 9, "���� ����", 400, 0, 0x1
+CAPTION "EXIF 메타데이터 상세 및 편집"
+FONT 9, "맑은 고딕", 400, 0, 0x1
 BEGIN
     CONTROL         "", IDC_EXIF_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 10, 10, 340, 140
     
-    GROUPBOX        "�±� ��Ÿ������ ����", IDC_GRP_EXIF_EDIT, 10, 155, 340, 120
+    GROUPBOX        "태그 메타데이터 편집", IDC_GRP_EXIF_EDIT, 10, 155, 340, 120
     
-    LTEXT           "�Կ� �Ͻ� (YYYY-MM-DD HH:MM:SS):", IDC_LBL_DATETIME, 18, 170, 140, 10, SS_LEFTNOWORDWRAP
+    LTEXT           "촬영 일시 (YYYY-MM-DD HH:MM:SS):", IDC_LBL_DATETIME, 18, 170, 140, 10, SS_LEFTNOWORDWRAP
     EDITTEXT        IDC_EDT_DATETIME, 160, 168, 180, 13, ES_AUTOHSCROLL
     
-    LTEXT           "ī�޶� ��:", IDC_LBL_CAMERA, 18, 190, 140, 10, SS_LEFTNOWORDWRAP
+    LTEXT           "카메라 모델:", IDC_LBL_CAMERA, 18, 190, 140, 10, SS_LEFTNOWORDWRAP
     EDITTEXT        IDC_EDT_CAMERA, 160, 188, 180, 13, ES_AUTOHSCROLL
     
-    LTEXT           "���� / ���� (Description):", IDC_LBL_DESC, 18, 210, 140, 10, SS_LEFTNOWORDWRAP
+    LTEXT           "설명 / 제목 (Description):", IDC_LBL_DESC, 18, 210, 140, 10, SS_LEFTNOWORDWRAP
     EDITTEXT        IDC_EDT_DESC, 160, 208, 180, 13, ES_AUTOHSCROLL
     
-    LTEXT           "�۰� / ���۱��� (Artist):", IDC_LBL_ARTIST, 18, 230, 140, 10, SS_LEFTNOWORDWRAP
+    LTEXT           "작가 / 저작권자 (Artist):", IDC_LBL_ARTIST, 18, 230, 140, 10, SS_LEFTNOWORDWRAP
     EDITTEXT        IDC_EDT_ARTIST, 160, 228, 180, 13, ES_AUTOHSCROLL
     
-    PUSHBUTTON      "��Ÿ������ ����(&S)", IDC_BTN_SAVE_EXIF, 160, 252, 90, 16
-    PUSHBUTTON      "�������", IDC_BTN_RESET_EXIF, 260, 252, 80, 16
+    PUSHBUTTON      "메타데이터 저장(&S)", IDC_BTN_SAVE_EXIF, 160, 252, 90, 16
+    PUSHBUTTON      "원래대로", IDC_BTN_RESET_EXIF, 260, 252, 80, 16
     
-    PUSHBUTTON      "����", IDC_BTN_EXIF_PREV, 10, 282, 50, 16
-    PUSHBUTTON      "����", IDC_BTN_EXIF_NEXT, 65, 282, 50, 16
-    DEFPUSHBUTTON   "�ݱ�", IDC_BTN_CLOSE_EXIF, 290, 282, 60, 16
+    PUSHBUTTON      "이전", IDC_BTN_EXIF_PREV, 10, 282, 50, 16
+    PUSHBUTTON      "다음", IDC_BTN_EXIF_NEXT, 65, 282, 50, 16
+    DEFPUSHBUTTON   "닫기", IDC_BTN_CLOSE_EXIF, 290, 282, 60, 16
 END
 
 // Settings Dialog
-IDD_SETTINGS_DIALOG DIALOGEX 0, 0, 380, 345
+IDD_SETTINGS_DIALOG DIALOGEX 0, 0, 390, 305
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "ȯ�漳�� - EasyPic"
-FONT 9, "���� ����", 400, 0, 0x1
+CAPTION "환경설정 - EasyPic"
+FONT 9, "맑은 고딕", 400, 0, 0x1
 BEGIN
-    GROUPBOX        "Ȯ���� ����/���� ���� (36�� ����)", IDC_GRP_ASSOC, 10, 10, 360, 160
-    
-    CONTROL         "", IDC_LST_EXTENSIONS, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 18, 25, 344, 115
-    
-    PUSHBUTTON      "��ü ����", IDC_BTN_SELECT_ALL, 18, 147, 55, 15
-    PUSHBUTTON      "��ü ����", IDC_BTN_DESELECT_ALL, 78, 147, 55, 15
-    PUSHBUTTON      "���� Ȯ���� ���� ����", IDC_BTN_APPLY_ASSOC, 138, 147, 100, 15
-    PUSHBUTTON      "Win 11 �⺻�� ����", IDC_BTN_WIN11_SETTINGS, 243, 147, 100, 15
-    
-    GROUPBOX        "�⺻���� ����", IDC_GRP_VIEWER, 10, 178, 360, 128
-    
-    LTEXT           "���콺 �� ����:", IDC_LBL_WHEEL, 20, 195, 90, 10, SS_LEFTNOWORDWRAP
-    COMBOBOX        IDC_CMB_WHEEL_ACTION, 115, 193, 240, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    
-    LTEXT           "�⺻ ȭ�� ũ��:", IDC_LBL_DEFVIEW, 20, 215, 90, 10, SS_LEFTNOWORDWRAP
-    COMBOBOX        IDC_CMB_DEFAULT_VIEW, 115, 213, 240, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    
-    LTEXT           "������ ����:", IDC_LBL_BG, 20, 235, 90, 10, SS_LEFTNOWORDWRAP
-    COMBOBOX        IDC_CMB_BG_COLOR, 115, 233, 240, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    
-    AUTOCHECKBOX    "����Ʈ�� ���� ����(EXIF ȸ�� ��Ÿ������) �ڵ� ȸ�� ���� ����", IDC_CHK_AUTO_ROTATE, 20, 258, 320, 12
-    AUTOCHECKBOX    "���� ���� �� ������ ����â �ڵ� ǥ�� (���Ű: O)", IDC_CHK_SHOW_OVERLAY, 20, 276, 320, 12
-    
-    PUSHBUTTON      "Ž���� ���ΰ�ħ", IDC_BTN_REFRESH_SHELL, 10, 316, 75, 16
-    DEFPUSHBUTTON   "Ȯ��", IDC_BTN_SETTINGS_OK, 245, 316, 55, 16
-    PUSHBUTTON      "���", IDC_BTN_SETTINGS_CANCEL, 305, 316, 55, 16
+    CONTROL         "", IDC_TAB_SETTINGS, "SysTabControl32", TCS_TABS | WS_TABSTOP, 10, 10, 370, 260
+    DEFPUSHBUTTON   "확인", IDC_BTN_SETTINGS_OK, 260, 278, 57, 17
+    PUSHBUTTON      "취소", IDC_BTN_SETTINGS_CANCEL, 323, 278, 57, 17
+END
+
+// Settings Tab 1: File Associations & Context Menu
+IDD_SETTINGS_TAB_ASSOC DIALOGEX 0, 0, 356, 232
+STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
+EXSTYLE WS_EX_CONTROLPARENT
+FONT 9, "맑은 고딕", 400, 0, 0x1
+BEGIN
+    GROUPBOX        "확장자 연결/해제 관리 (38종 지원)", IDC_GRP_ASSOC, 8, 6, 340, 166
+    CONTROL         "", IDC_LST_EXTENSIONS, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 16, 21, 324, 120
+    PUSHBUTTON      "전체 선택", IDC_BTN_SELECT_ALL, 16, 148, 54, 16
+    PUSHBUTTON      "전체 해제", IDC_BTN_DESELECT_ALL, 74, 148, 54, 16
+    PUSHBUTTON      "선택 확장자 연결 적용", IDC_BTN_APPLY_ASSOC, 134, 148, 102, 16
+    PUSHBUTTON      "Win 11 기본앱 설정", IDC_BTN_WIN11_SETTINGS, 240, 148, 100, 16
+
+    GROUPBOX        "탐색기 우클릭 메뉴", IDC_GRP_SHELL_MENU, 8, 178, 340, 46
+    AUTOCHECKBOX    "탐색기 우클릭 메뉴 등록 (이미지 썸네일 미리보기)", IDC_CHK_SHELL_CONTEXT_MENU, 18, 193, 320, 12
+    LTEXT           "※ 체크 해제 후 적용 또는 확인을 누르면 우클릭 메뉴가 즉시 제거됩니다.", IDC_LBL_SHELL_HINT, 29, 208, 310, 10, SS_LEFTNOWORDWRAP
+END
+
+// Settings Tab 2: Viewer Behavior
+IDD_SETTINGS_TAB_VIEWER DIALOGEX 0, 0, 356, 232
+STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
+EXSTYLE WS_EX_CONTROLPARENT
+FONT 9, "맑은 고딕", 400, 0, 0x1
+BEGIN
+    GROUPBOX        "화면 및 입력 동작", IDC_GRP_VIEW_INPUT, 8, 6, 340, 92
+    LTEXT           "마우스 휠 동작:", IDC_LBL_WHEEL, 18, 25, 86, 10, SS_LEFTNOWORDWRAP
+    COMBOBOX        IDC_CMB_WHEEL_ACTION, 108, 23, 230, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+
+    LTEXT           "기본 화면 크기:", IDC_LBL_DEFVIEW, 18, 49, 86, 10, SS_LEFTNOWORDWRAP
+    COMBOBOX        IDC_CMB_DEFAULT_VIEW, 108, 47, 230, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+
+    LTEXT           "배경색상 선택:", IDC_LBL_BG, 18, 73, 86, 10, SS_LEFTNOWORDWRAP
+    COMBOBOX        IDC_CMB_BG_COLOR, 108, 71, 230, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+
+    GROUPBOX        "표시 및 회전 옵션", IDC_GRP_VIEW_OPTIONS, 8, 106, 340, 62
+    AUTOCHECKBOX    "스마트폰 세로 사진(EXIF 회전 메타데이터) 자동 회전 보정 적용", IDC_CHK_AUTO_ROTATE, 18, 125, 320, 12
+    AUTOCHECKBOX    "사진 오픈 시 상세정보 정보창 자동 표출 (토글키: O)", IDC_CHK_SHOW_OVERLAY, 18, 145, 320, 12
 END
 
 // Version Information
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION     1,4,5,0
-PRODUCTVERSION  1,4,5,0
+FILEVERSION     1,4,7,0
+PRODUCTVERSION  1,4,7,0
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 FILEFLAGS       0x0L
 FILEOS          VOS_NT_WINDOWS32
@@ -86,13 +103,13 @@ BEGIN
         BLOCK "041204b0"
         BEGIN
             VALUE "CompanyName",      "ai-open.kr"
-            VALUE "FileDescription",  "EasyPic - �ʰ��� ����Ʈ �̹��� ���"
-            VALUE "FileVersion",      "1.4.5.0"
+            VALUE "FileDescription",  "EasyPic - 초고속 스마트 이미지 뷰어"
+            VALUE "FileVersion",      "1.4.7.0"
             VALUE "InternalName",     "EasyPic"
             VALUE "LegalCopyright",   "Copyright (C) 2026 ai-open.kr"
             VALUE "OriginalFilename", "EasyPic.exe"
             VALUE "ProductName",      "EasyPic"
-            VALUE "ProductVersion",   "1.4.5"
+            VALUE "ProductVersion",   "1.4.7"
         END
     END
     BLOCK "VarFileInfo"

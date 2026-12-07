@@ -38,7 +38,7 @@ int WINAPI wWinMain(
                 CoUninitialize();
                 return 0;
             } else if (_wcsicmp(arg.c_str(), L"--restart-shell") == 0) {
-                FileAssociation::RestartExplorer();
+                FileAssociation::NotifyShellRefresh();
                 LocalFree(argv);
                 CoUninitialize();
                 return 0;

@@ -10,10 +10,15 @@ public:
 
 private:
     static INT_PTR CALLBACK DialogProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
+    static INT_PTR CALLBACK TabPageProc(HWND hPage, UINT uMsg, WPARAM wParam, LPARAM lParam);
+    static void InitTabControl(HWND hDlg);
+    static void SwitchTab(int tabIndex);
     static void InitControls(HWND hDlg);
     static void ApplyExtensions(HWND hDlg);
     static void SaveOptions(HWND hDlg);
 
     static AppConfig* s_pConfig;
+    static HWND s_hTabPages[2];
+    static int s_currentTab;
 };
 
