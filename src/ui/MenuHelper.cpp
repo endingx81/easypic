@@ -47,8 +47,9 @@ HMENU MenuHelper::CreateImageContextMenu(int dpi, bool comicTwoPage, bool comicR
 
     AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
 
-    // 5. EXIF 태그 확인 및 수정
+    // 5. EXIF 태그 확인 및 수정 / 경로 복사
     AppendMenuW(hMenu, MF_STRING, IDM_EXIF_VIEW, L"EXIF 태그 메타데이터 확인 / 수정 (&E)\tT / I");
+    AppendMenuW(hMenu, MF_STRING, IDM_FILE_COPY_PATH, L"이미지 경로 복사 (파일명 포함) (&P)\tCtrl+Shift+C");
 
     AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
 

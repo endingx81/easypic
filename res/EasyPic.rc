@@ -85,13 +85,13 @@ BEGIN
 
     GROUPBOX        "표시 및 회전 옵션", IDC_GRP_VIEW_OPTIONS, 8, 106, 340, 62
     AUTOCHECKBOX    "스마트폰 세로 사진(EXIF 회전 메타데이터) 자동 회전 보정 적용", IDC_CHK_AUTO_ROTATE, 18, 125, 320, 12
-    AUTOCHECKBOX    "사진 오픈 시 상세정보 정보창 자동 표출 (토글키: O)", IDC_CHK_SHOW_OVERLAY, 18, 145, 320, 12
+    AUTOCHECKBOX    "사진 오픈 시 정보 오버레이 기본 표출 (토글키: Tab)", IDC_CHK_SHOW_OVERLAY, 18, 145, 320, 12
 END
 
 // Version Information
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION     1,4,7,0
-PRODUCTVERSION  1,4,7,0
+FILEVERSION     1,4,11,0
+PRODUCTVERSION  1,4,11,0
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 FILEFLAGS       0x0L
 FILEOS          VOS_NT_WINDOWS32
@@ -104,12 +104,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "ai-open.kr"
             VALUE "FileDescription",  "EasyPic - 초고속 스마트 이미지 뷰어"
-            VALUE "FileVersion",      "1.4.7.0"
+            VALUE "FileVersion",      "1.4.11.0"
             VALUE "InternalName",     "EasyPic"
             VALUE "LegalCopyright",   "Copyright (C) 2026 ai-open.kr"
             VALUE "OriginalFilename", "EasyPic.exe"
             VALUE "ProductName",      "EasyPic"
-            VALUE "ProductVersion",   "1.4.7"
+            VALUE "ProductVersion",   "1.4.11"
         END
     END
     BLOCK "VarFileInfo"

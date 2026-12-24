@@ -40,7 +40,7 @@ bool FileList::IsSupportedImageExtension(const std::wstring& path) {
     LPCWSTR ext = PathFindExtensionW(path.c_str());
     if (!ext || *ext == L'\0') return false;
 
-    // 대폭 확장된 모든 지원 이미지 포맷 36종
+    // 대폭 확장된 모든 지원 이미지 포맷 38종 + 추가 호환 포맷
     static const wchar_t* supported[] = {
         // 1. 기본 웹/사진 포맷
         L".jpg", L".jpeg", L".jpe", L".jfif", L".png", L".gif",

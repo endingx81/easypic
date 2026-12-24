@@ -32,18 +32,21 @@ private:
     void RecalculateLayout();
     void SetViewMode(ViewMode mode);
     void ToggleFullscreen();
+    void ToggleOverlay();
     void ZoomAt(float newZoom, int mouseX, int mouseY);
     void RotateCW();
     void RotateCCW();
     void FlipH();
     void FlipV();
     void CopyToClipboard();
+    void CopyPathToClipboard();
 
     // 렌더링
     void OnPaint(HDC hdc);
     void DrawTopLeftInfo(HDC hdc, const RECT& rcClient);
     void DrawTopToolbar(HDC hdc, const RECT& rcClient);
     void DrawBottomNavBar(HDC hdc, const RECT& rcClient);
+    void DrawToast(HDC hdc, const RECT& rcClient);
     void RenderIconGrid(HDC hdcMem, const RECT& rcClient);
 
     HINSTANCE m_hInstance = nullptr;
@@ -55,8 +58,9 @@ private:
     std::shared_ptr<LoadedImage> m_currentImage;
     ViewMode m_viewMode = ViewMode::FitWindow;
 
-    // 좌측 상단 상세 메타데이터 표시 (Tab 키)
-    bool m_showDetailedExif = false;
+    // 좌측 상단 통합 정보 오버레이 표시 (Tab 키 / 상단 정보 버튼)
+    bool m_showOverlay = false;
+    bool m_exifLoadedForCurrent = false;
     ExifData m_currentExif;
 
     // 회전 및 반전
@@ -124,6 +128,17 @@ private:
 
     // GIF 애니메이션 타이머
     UINT_PTR m_animTimerId = 0;
+
+    // 클립보드 복사 등 알림 토스트
+    void ShowToast(const std::wstring& text, UINT durationMs = 1800);
+    std::wstring m_toastText;
+    UINT_PTR m_toastTimerId = 0;
+
+    // 빈 화면 중앙 로고 아이콘 캐시
+    void EnsureEmptyLogoLoaded();
+    HBITMAP m_hLogoBmp = nullptr;
+    UINT m_logoW = 0;
+    UINT m_logoH = 0;
 
     // 리사이즈 디바운스
     bool m_inSizeMove = false;

@@ -177,6 +177,9 @@ void SettingsDialog::InitControls(HWND hDlg) {
         ListView_InsertColumn(hList, 2, &lvc);
 
         auto exts = FileAssociation::GetSupportedExtensions();
+        std::sort(exts.begin(), exts.end(), [](const ExtensionItem& a, const ExtensionItem& b) {
+            return StrCmpLogicalW(a.ext.c_str(), b.ext.c_str()) < 0;
+        });
         for (int i = 0; i < (int)exts.size(); ++i) {
             LVITEMW lvi = { sizeof(LVITEMW) };
             lvi.mask = LVIF_TEXT;
@@ -323,7 +326,7 @@ void SettingsDialog::LoadConfigFromRegistry(AppConfig& config) {
             config.autoRotateExif = (dwVal != 0);
         }
         dwSize = sizeof(DWORD);
-        if (RegQueryValueExW(hKey, L"ShowOverlayInfo", nullptr, nullptr, (LPBYTE)&dwVal, &dwSize) == ERROR_SUCCESS) {
+        if (RegQueryValueExW(hKey, L"ShowOverlayDefault", nullptr, nullptr, (LPBYTE)&dwVal, &dwSize) == ERROR_SUCCESS) {
             config.showOverlayInfo = (dwVal != 0);
         }
         dwSize = sizeof(DWORD);
@@ -346,7 +349,7 @@ void SettingsDialog::SaveConfigToRegistry(const AppConfig& config) {
         dwVal = config.autoRotateExif ? 1 : 0;
         RegSetValueExW(hKey, L"AutoRotateExif", 0, REG_DWORD, (const BYTE*)&dwVal, sizeof(DWORD));
         dwVal = config.showOverlayInfo ? 1 : 0;
-        RegSetValueExW(hKey, L"ShowOverlayInfo", 0, REG_DWORD, (const BYTE*)&dwVal, sizeof(DWORD));
+        RegSetValueExW(hKey, L"ShowOverlayDefault", 0, REG_DWORD, (const BYTE*)&dwVal, sizeof(DWORD));
         dwVal = config.registerShellContextMenu ? 1 : 0;
         RegSetValueExW(hKey, L"RegisterShellContextMenu", 0, REG_DWORD, (const BYTE*)&dwVal, sizeof(DWORD));
         RegCloseKey(hKey);

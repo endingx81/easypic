@@ -32,15 +32,15 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
 - **신규 설치 CLI 도구 환경 설정 사용자 떠넘기기 및 세션 PATH 미반영 금지**:
   - **방지 원칙**: 도구 설치 후 필요한 환경 변수 갱신, 바이너리 검증, 후속 작업은 **에이전트가 직접 실행(`run_command`)하여 사용자가 곧바로 쓸 수 있는 상태로 완결**해 둘 것.
 - **배포 산출물 중복 생성 및 패치 수정 시 버전(Version) 미갱신 금지**:
-  - 배포 아카이브는 중복 파일 없이 **단일 표준 버전 명칭(예: `EasyPic_v1.0.0_Portable.zip`) 딱 1개만** 정갈하게 생성할 것.
-  - 코드/리소스 수정 및 배포가 발생하면 반드시 **시맨틱 버저닝(SemVer) 규칙에 따라 버전 번호를 명확히 상향(`v1.0.0` ➡️ `v1.0.1`)**하여 릴리스할 것.
-- **설치 프로그램(Setup.exe) 생성 시 외부 도구 탐색 낭비 금지 및 EasyInstall 표준 파이프라인 준수**:
-  - **방지 원칙 (표준 배포 패키징 파이프라인)**:
-    1. **단일 설치 파일 빌더 절대 경로**:  
-       `& "D:\coding\visualstudio\easyinstall\bin\Release\easyinstall.exe" -i "<입력_바이너리_또는_폴더>" -o "<프로젝트_경로>\dist\EasyPic_v<버전>_Setup.exe" -n "EasyPic" -v "<버전>" -p "ai-open.kr" -m "EasyPic.exe"`
-    2. **무설치 포터블 압축 아카이브 생성**:  
-       `powershell -Command "Compress-Archive -Path '<바이너리_경로>' -DestinationPath '<프로젝트_경로>\dist\EasyPic_v<버전>_Portable.zip' -Force"`
-    3. 설치 파일 생성 요구 시 타사 도구(`iscc`, `makensis` 등)를 일절 찾지 말고, 위 `easyinstall.exe` 절대 경로를 이용하여 즉시 1초 만에 원스톱으로 빌드할 것.
+  - 포터블(`*_Portable.zip`)은 생성하지 않으며, `dist\` 폴더에는 **`EasyPic_v<버전>_Setup.exe`** 와 이를 압축한 **`EasyPic_v<버전>_Setup.zip`** 딱 2개만 유지할 것(구버전 삭제).
+  - 코드/리소스 수정 및 배포가 발생하면 반드시 **시맨틱 버저닝(SemVer) 규칙에 따라 버전 번호를 명확히 상향**하고, `res\EasyPic.rc`(`ProductVersion`/`FILEVERSION`)와 `src\ui\MainWindow.cpp`의 `AiOpenUpdater::CheckAndUpdateAsync(..., L"easypic", L"EasyPic", L"<버전>")` 버전을 함께 갱신할 것.
+- **설치 프로그램(Setup.exe) 및 압축본(Setup.zip) 생성 시 EasyInstall 표준 파이프라인 준수**:
+  - **방지 원칙 (표준 배포 패키징 & 서버 배포 파이프라인)**:
+    1. **스테이징 후 원스톱 패키징 실행 (`dist\` 출력 필수)**:  
+       `EasyPic.exe`와 `EasyPicShell.dll`(PDB/LIB/EXP 제외)을 스테이징한 뒤:
+       `& "D:\coding\visualstudio\package_dist.ps1" -InputPath "<스테이징_폴더>" -ProjectDir "D:\coding\visualstudio\easypic" -Name "EasyPic" -Version "<버전>" -MainExe "EasyPic.exe"`
+    2. **통합 서버 배포 (`https://ai-open.kr/programs/`)**:  
+       `& "D:\coding\visualstudio\deploy_programs.ps1"` 실행하여 서버 업로드·`index.html`·`versions.json` 자동 갱신(GitHub Releases 링크/커맨드 사용 금지).
 
 ### 🛠️ 도구 사용 실수 방지: 줄 번호 포함 금지
 - **방지 원칙**: 파일 수정 도구를 호출할 때는 파일의 **순수한 실제 코드(공백, 들여쓰기 포함, 줄 번호 절대 제외)**만을 정확하게 지정할 것.
@@ -537,3 +537,21 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
 - **이미지 전용 셸 확장 전역 `*` 등록 배제 및 설정 토글 일원화**:
   - 이미지 뷰어 셸 확장(`EasyPicShell.dll`)을 `Software\Classes\*\ShellEx\ContextMenuHandlers`에 등록하면 `.txt`, `.zip`, `.exe` 등 비이미지 파일 우클릭 시에도 불필요하게 DLL이 로드됨.
   - `SystemFileAssociations\image` 및 지원 확장자 목록(`SystemFileAssociations\<ext>`, `<ext>`)에만 등록하고, 환경설정 체크박스(`RegisterShellContextMenu`)에 따라 등록/해제 및 `SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, ...)`를 단 1회 자동 호출하여 별도의 '탐색기 새로고침' 버튼 없이도 즉각 반영되도록 구현할 것.
+
+### 🌐 전 포맷 오프라인/범용 실행(Fallback 디코더) 및 CMake 정적 런타임(`/MT`) 통일 원칙
+- **실제 실수 / 한계**:
+  1. `.webp`, `.heic`, `.heif`, `.avif`, `.jxl` 및 카메라 RAW(`.arw`, `.cr2`, `.cr3`, `.nef`, `.rw2`, `.pef`, `.orf`, `.raf`, `.srw`, `.dng`)를 Windows WIC 확장 코덱에만 의존하여, Microsoft Store 코덱이 없는 사내/오프라인 PC에서 열리지 않는 문제 존재.
+  2. `CustomImageDecoders`의 `DecodeDDS`가 `DXT1` 외 FourCC(`DXT5`, `BC4`, `DX10` 등)를 무조건 비압축 32bpp로 읽어 깨진 픽셀을 반환하고, `DecodePNM`은 `P5`/`P6` 외 `P1`~`P4`, `P7`(PAM)을 누락하는 등 반쪽짜리 지원 발생.
+  3. CMake 3.15 미만 버전이 명시된 서드파티(`libwebp`, `aom`, `libde265`)를 빌드할 때 `-DCMAKE_POLICY_DEFAULT_CMP0091=NEW`를 빠뜨리면 `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`가 무시되어 `/MD`(`MSVCRT`)로 컴파일되면서 `LNK2038`/`LNK4098` 충돌 발생.
+- **방지 원칙**:
+  1. **이중 안전 디코딩(WIC 우선 ➡️ 정적 내장/RAW 프리뷰 Fallback)**:
+     - Windows WIC 코덱이 설치된 환경에서는 WIC를 우선 사용해 풀 디코딩/하드웨어 가속을 활용하고, WIC가 실패하면 내장 정적 디코더(`libwebpdecoder`/`libwebpdemux`, `libheif`+`libde265`+`aom`, `libjxl`) 및 카메라 RAW 내장 고해상도 JPEG 프리뷰 추출기(`DecodeRawPreview`)로 자동 Fallback하여 **어떤 PC에서도 외부 DLL이나 Store 코덱 없이 38종 전 포맷 열람 보장**.
+  2. **커스텀 포맷 완전 규격 및 미지원 Fallback 반환**:
+     - `DecodeDDS`는 미지원 특수 포맷(`BC6H`/`BC7` 등)에 대해 억지로 픽셀을 읽지 않고 `nullptr`을 반환해 Windows WIC로 안전하게 폴백시킬 것.
+  3. **서드파티 정적 라이브러리 `/MT` 강제**:
+     - CMake 빌드 시 반드시 `-DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`와 `-DCMAKE_C_FLAGS_RELEASE="/MT /O2 /Ob2 /DNDEBUG"`를 함께 지정해 단일 실행 파일(`/MT`, `경고 0개`)을 유지할 것.
+     - 정적 라이브러리 헤더 포함 시 `LIBHEIF_STATIC_BUILD`, `LIBDE265_STATIC_BUILD`, `JXL_STATIC_DEFINE`을 반드시 선언할 것.
+
+### 🖼️ Win32 빈 화면 대형 앱 아이콘(`CreateBitmapFromHICON`) 렌더링 원칙
+- **개발 패턴 요약**:
+  - `LoadImageW(..., IMAGE_ICON, 256, 256, LR_DEFAULTCOLOR)`로 `.ico`의 256×256 마스터 프레임을 로드한 뒤 `IWICImagingFactory::CreateBitmapFromHICON` + `GUID_WICPixelFormat32bppPBGRA` 변환을 거쳐 32bpp 프리멀티플라이 알파 `HBITMAP`을 1회 캐싱하면, 창 크기/DPI 변화에 맞춰 `HALFTONE` + `GdiAlphaBlend`로 깨짐 없는 중앙 대형 로고 화면을 구현할 수 있음.

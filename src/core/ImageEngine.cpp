@@ -1,6 +1,7 @@
 #include "ImageEngine.h"
 #include "FileList.h"
 #include "CustomImageDecoders.h"
+#include "ExtraCodecDecoders.h"
 #include "miniz.h"
 
 ImageEngine& ImageEngine::Instance() {
@@ -763,6 +764,44 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeDecoderInternal(IWICBitmapDecode
     return loaded;
 }
 
+static std::shared_ptr<LoadedImage> BuildLoadedFromSingleBitmap(const std::wstring& path, HBITMAP hBmp, UINT w, UINT h, int orientation, bool autoRotate) {
+    if (!hBmp || w == 0 || h == 0) return nullptr;
+
+    if (autoRotate && orientation > 1) {
+        hBmp = ApplyOrientationDirect(hBmp, w, h, orientation, w, h);
+    }
+
+    auto loaded = std::make_shared<LoadedImage>();
+    loaded->filePath = path;
+    loaded->totalWidth = w;
+    loaded->totalHeight = h;
+    loaded->orientation = orientation;
+    loaded->isAnimated = false;
+
+    WIN32_FILE_ATTRIBUTE_DATA fad;
+    if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fad)) {
+        LARGE_INTEGER li;
+        li.LowPart = fad.nFileSizeLow;
+        li.HighPart = fad.nFileSizeHigh;
+        loaded->fileSize = li.QuadPart;
+    }
+
+    LPCWSTR ext = PathFindExtensionW(path.c_str());
+    if (ext) {
+        loaded->fileType = ext;
+        std::transform(loaded->fileType.begin(), loaded->fileType.end(), loaded->fileType.begin(), ::towupper);
+    }
+
+    ImageFrame f;
+    f.hBitmap = hBmp;
+    f.width = w;
+    f.height = h;
+    f.delayMs = 100;
+    CheckAlpha(hBmp, w, h, f.hasAlpha);
+    loaded->frames.push_back(f);
+    return loaded;
+}
+
 std::shared_ptr<LoadedImage> ImageEngine::DecodeFileInternal(const std::wstring& path, IWICImagingFactory* pFactory) {
     if (path.empty() || !pFactory) return nullptr;
 
@@ -770,41 +809,16 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeFileInternal(const std::wstring&
         return nullptr;
     }
 
+    // 1. 자체 C++ 커스텀 디코더 우선 처리 (TGA, PSD, HDR, DDS, PCX, Netpbm)
     if (CustomImageDecoders::IsCustomFormat(path)) {
         UINT custW = 0, custH = 0;
         HBITMAP hCustBmp = CustomImageDecoders::Decode(path, custW, custH);
         if (hCustBmp) {
-            auto loaded = std::make_shared<LoadedImage>();
-            loaded->filePath = path;
-            loaded->totalWidth = custW;
-            loaded->totalHeight = custH;
-            loaded->isAnimated = false;
-
-            WIN32_FILE_ATTRIBUTE_DATA fad;
-            if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fad)) {
-                LARGE_INTEGER li;
-                li.LowPart = fad.nFileSizeLow;
-                li.HighPart = fad.nFileSizeHigh;
-                loaded->fileSize = li.QuadPart;
-            }
-
-            LPCWSTR ext = PathFindExtensionW(path.c_str());
-            if (ext) {
-                loaded->fileType = ext;
-                std::transform(loaded->fileType.begin(), loaded->fileType.end(), loaded->fileType.begin(), ::towupper);
-            }
-
-            ImageFrame f;
-            f.hBitmap = hCustBmp;
-            f.width = custW;
-            f.height = custH;
-            f.delayMs = 100;
-            CheckAlpha(hCustBmp, custW, custH, f.hasAlpha);
-            loaded->frames.push_back(f);
-            return loaded;
+            return BuildLoadedFromSingleBitmap(path, hCustBmp, custW, custH, 1, m_autoRotate);
         }
     }
 
+    // 2. Windows WIC 디코더 시도
     IWICBitmapDecoder* pDecoder = nullptr;
     HRESULT hr = pFactory->CreateDecoderFromFilename(
         path.c_str(),
@@ -814,39 +828,44 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeFileInternal(const std::wstring&
         &pDecoder
     );
 
-    if (FAILED(hr) || !pDecoder) {
+    if (SUCCEEDED(hr) && pDecoder) {
+        ULONGLONG fileSize = 0;
+        WIN32_FILE_ATTRIBUTE_DATA fad;
+        if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fad)) {
+            LARGE_INTEGER li;
+            li.LowPart = fad.nFileSizeLow;
+            li.HighPart = fad.nFileSizeHigh;
+            fileSize = li.QuadPart;
+        }
+
+        auto loaded = DecodeDecoderInternal(pDecoder, path, fileSize, pFactory);
+        pDecoder->Release();
+        if (loaded) return loaded;
+    }
+
+    // 3. 차세대 포맷(.webp, .heic, .heif, .avif, .jxl) 내장 정적 디코더 Fallback (MS Store 코덱 비의존)
+    if (ExtraCodecDecoders::CanHandleExtension(path)) {
+        auto loaded = ExtraCodecDecoders::DecodeFile(path, m_autoRotate);
+        if (loaded) return loaded;
+    }
+
+    // 4. 카메라 RAW(.arw, .cr2, .cr3, .nef 등) 내장 고해상도 JPEG 프리뷰 Fallback 및 기타 커스텀 Fallback
+    if (CustomImageDecoders::IsRawFormat(path)) {
+        UINT custW = 0, custH = 0;
+        int rawOrient = 1;
+        HBITMAP hRawBmp = CustomImageDecoders::DecodeRawPreview(path, custW, custH, &rawOrient);
+        if (hRawBmp) {
+            return BuildLoadedFromSingleBitmap(path, hRawBmp, custW, custH, rawOrient, m_autoRotate);
+        }
+    } else {
         UINT custW = 0, custH = 0;
         HBITMAP hCustBmp = CustomImageDecoders::Decode(path, custW, custH);
         if (hCustBmp) {
-            auto loaded = std::make_shared<LoadedImage>();
-            loaded->filePath = path;
-            loaded->totalWidth = custW;
-            loaded->totalHeight = custH;
-            loaded->isAnimated = false;
-            ImageFrame f;
-            f.hBitmap = hCustBmp;
-            f.width = custW;
-            f.height = custH;
-            f.delayMs = 100;
-            CheckAlpha(hCustBmp, custW, custH, f.hasAlpha);
-            loaded->frames.push_back(f);
-            return loaded;
+            return BuildLoadedFromSingleBitmap(path, hCustBmp, custW, custH, 1, m_autoRotate);
         }
-        return nullptr;
     }
 
-    ULONGLONG fileSize = 0;
-    WIN32_FILE_ATTRIBUTE_DATA fad;
-    if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fad)) {
-        LARGE_INTEGER li;
-        li.LowPart = fad.nFileSizeLow;
-        li.HighPart = fad.nFileSizeHigh;
-        fileSize = li.QuadPart;
-    }
-
-    auto loaded = DecodeDecoderInternal(pDecoder, path, fileSize, pFactory);
-    pDecoder->Release();
-    return loaded;
+    return nullptr;
 }
 
 std::shared_ptr<LoadedImage> ImageEngine::DecodeMemoryInternal(const void* pData, size_t size, const std::wstring& displayPath, IWICImagingFactory* pFactory) {
@@ -854,29 +873,32 @@ std::shared_ptr<LoadedImage> ImageEngine::DecodeMemoryInternal(const void* pData
 
     IWICStream* pStream = nullptr;
     HRESULT hr = pFactory->CreateStream(&pStream);
-    if (FAILED(hr) || !pStream) return nullptr;
+    if (SUCCEEDED(hr) && pStream) {
+        hr = pStream->InitializeFromMemory((BYTE*)pData, (DWORD)size);
+        if (SUCCEEDED(hr)) {
+            IWICBitmapDecoder* pDecoder = nullptr;
+            hr = pFactory->CreateDecoderFromStream(
+                pStream,
+                nullptr,
+                WICDecodeMetadataCacheOnDemand,
+                &pDecoder
+            );
 
-    hr = pStream->InitializeFromMemory((BYTE*)pData, (DWORD)size);
-    if (FAILED(hr)) {
+            if (SUCCEEDED(hr) && pDecoder) {
+                auto loaded = DecodeDecoderInternal(pDecoder, displayPath, (ULONGLONG)size, pFactory);
+                pDecoder->Release();
+                if (loaded) {
+                    pStream->Release();
+                    return loaded;
+                }
+            }
+        }
         pStream->Release();
-        return nullptr;
     }
 
-    IWICBitmapDecoder* pDecoder = nullptr;
-    hr = pFactory->CreateDecoderFromStream(
-        pStream,
-        nullptr,
-        WICDecodeMetadataCacheOnDemand,
-        &pDecoder
-    );
-
-    if (FAILED(hr) || !pDecoder) {
-        pStream->Release();
-        return nullptr;
+    if (ExtraCodecDecoders::CanHandleExtension(displayPath)) {
+        return ExtraCodecDecoders::DecodeMemory((const uint8_t*)pData, size, displayPath, m_autoRotate);
     }
 
-    auto loaded = DecodeDecoderInternal(pDecoder, displayPath, (ULONGLONG)size, pFactory);
-    pDecoder->Release();
-    pStream->Release();
-    return loaded;
+    return nullptr;
 }

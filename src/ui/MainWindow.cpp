@@ -13,6 +13,7 @@ MainWindow& MainWindow::Instance() {
 MainWindow::MainWindow() {
     SettingsDialog::LoadConfigFromRegistry(m_config);
     m_viewMode = m_config.defaultViewMode;
+    m_showOverlay = m_config.showOverlayInfo;
     ImageEngine::Instance().SetAutoRotate(m_config.autoRotateExif);
 }
 
@@ -21,6 +22,66 @@ MainWindow::~MainWindow() {
         KillTimer(m_hWnd, m_animTimerId);
         m_animTimerId = 0;
     }
+    if (m_toastTimerId) {
+        KillTimer(m_hWnd, m_toastTimerId);
+        m_toastTimerId = 0;
+    }
+    if (m_hLogoBmp) {
+        DeleteObject(m_hLogoBmp);
+        m_hLogoBmp = nullptr;
+    }
+}
+
+void MainWindow::EnsureEmptyLogoLoaded() {
+    if (m_hLogoBmp) return;
+
+    HINSTANCE hInst = m_hInstance ? m_hInstance : GetModuleHandleW(nullptr);
+    HICON hIcon = (HICON)LoadImageW(hInst, MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON, 256, 256, LR_DEFAULTCOLOR);
+    if (!hIcon) {
+        hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(IDI_APP_ICON));
+    }
+    if (!hIcon) return;
+
+    IWICImagingFactory* pFactory = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pFactory))) && pFactory) {
+        IWICBitmap* pWicBmp = nullptr;
+        if (SUCCEEDED(pFactory->CreateBitmapFromHICON(hIcon, &pWicBmp)) && pWicBmp) {
+            UINT w = 0, h = 0;
+            pWicBmp->GetSize(&w, &h);
+            IWICFormatConverter* pConv = nullptr;
+            if (w > 0 && h > 0 && SUCCEEDED(pFactory->CreateFormatConverter(&pConv)) && pConv) {
+                if (SUCCEEDED(pConv->Initialize(pWicBmp, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0.0f, WICBitmapPaletteTypeCustom))) {
+                    BITMAPINFO bmi = {};
+                    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+                    bmi.bmiHeader.biWidth = (LONG)w;
+                    bmi.bmiHeader.biHeight = -(LONG)h;
+                    bmi.bmiHeader.biPlanes = 1;
+                    bmi.bmiHeader.biBitCount = 32;
+                    bmi.bmiHeader.biCompression = BI_RGB;
+
+                    void* pBits = nullptr;
+                    HDC hdcScreen = GetDC(nullptr);
+                    HBITMAP hBmp = CreateDIBSection(hdcScreen, &bmi, DIB_RGB_COLORS, &pBits, nullptr, 0);
+                    ReleaseDC(nullptr, hdcScreen);
+
+                    if (hBmp && pBits) {
+                        if (SUCCEEDED(pConv->CopyPixels(nullptr, w * 4, w * h * 4, (BYTE*)pBits))) {
+                            m_hLogoBmp = hBmp;
+                            m_logoW = w;
+                            m_logoH = h;
+                        } else {
+                            DeleteObject(hBmp);
+                        }
+                    }
+                }
+                pConv->Release();
+            }
+            pWicBmp->Release();
+        }
+        pFactory->Release();
+    }
+
+    DestroyIcon(hIcon);
 }
 
 bool MainWindow::Create(HINSTANCE hInstance, int nCmdShow) {
@@ -416,9 +477,12 @@ void MainWindow::LoadCurrentFile() {
     m_flipH = false;
     m_flipV = false;
 
-    // EXIF 메타데이터 로드 (상세 정보 오버레이가 켜져 있거나 대화상자가 열려있을 때만 스마트 로드)
-    if (item1 && !item1->isFromArchive && (m_showDetailedExif || ExifDialog::IsOpen())) {
+    // EXIF 메타데이터 로드 (오버레이가 켜져 있거나 대화상자가 열려있을 때만 스마트 로드)
+    m_currentExif = ExifData{};
+    m_exifLoadedForCurrent = false;
+    if (item1 && !item1->isFromArchive && (m_showOverlay || ExifDialog::IsOpen())) {
         ExifManager::Instance().LoadExif(item1->filePath, m_currentExif);
+        m_exifLoadedForCurrent = true;
         if (ExifDialog::IsOpen()) {
             ExifDialog::UpdatePath(item1->filePath);
         }
@@ -602,6 +666,56 @@ void MainWindow::CopyToClipboard() {
     }
 }
 
+void MainWindow::CopyPathToClipboard() {
+    const FileItem* item = m_fileList.GetCurrentItem();
+    if (!item || item->filePath.empty()) return;
+
+    std::wstring pathToCopy = item->filePath;
+    if (item->isFromArchive && !item->displayName.empty()) {
+        std::wstring inner = item->displayName;
+        std::replace(inner.begin(), inner.end(), L'/', L'\\');
+        if (!inner.empty() && inner.front() == L'\\') {
+            inner.erase(inner.begin());
+        }
+        pathToCopy += L"\\" + inner;
+    }
+
+    size_t byteCount = (pathToCopy.size() + 1) * sizeof(wchar_t);
+    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, byteCount);
+    if (!hMem) return;
+
+    void* pMem = GlobalLock(hMem);
+    if (!pMem) {
+        GlobalFree(hMem);
+        return;
+    }
+    memcpy(pMem, pathToCopy.c_str(), byteCount);
+    GlobalUnlock(hMem);
+
+    if (OpenClipboard(m_hWnd)) {
+        EmptyClipboard();
+        if (!SetClipboardData(CF_UNICODETEXT, hMem)) {
+            GlobalFree(hMem);
+        }
+        CloseClipboard();
+        ShowToast(L"이미지 경로가 클립보드에 복사되었습니다.\n" + pathToCopy);
+    } else {
+        GlobalFree(hMem);
+    }
+}
+
+void MainWindow::ShowToast(const std::wstring& text, UINT durationMs) {
+    m_toastText = text;
+    if (m_toastTimerId) {
+        KillTimer(m_hWnd, m_toastTimerId);
+        m_toastTimerId = 0;
+    }
+    if (m_hWnd && IsWindow(m_hWnd)) {
+        m_toastTimerId = SetTimer(m_hWnd, 1002, durationMs, nullptr);
+        InvalidateRect(m_hWnd, nullptr, FALSE);
+    }
+}
+
 LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     switch (uMsg) {
     case WM_PAINT: {
@@ -636,6 +750,11 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
             UINT nextDelay = m_currentImage->frames[m_currentImage->currentFrame].delayMs;
             if (nextDelay < 20) nextDelay = 100;
             SetTimer(hWnd, 1001, nextDelay, nullptr);
+            InvalidateRect(hWnd, nullptr, FALSE);
+        } else if (wParam == 1002) {
+            KillTimer(hWnd, 1002);
+            m_toastTimerId = 0;
+            m_toastText.clear();
             InvalidateRect(hWnd, nullptr, FALSE);
         }
         return 0;
@@ -685,8 +804,7 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
                 ToggleFullscreen();
                 return 0;
             } else if (PtInRect(&m_rcBtnExif, pt)) {
-                m_showDetailedExif = !m_showDetailedExif;
-                InvalidateRect(hWnd, nullptr, FALSE);
+                ToggleOverlay();
                 return 0;
             }
         }
@@ -859,6 +977,9 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
 
         HMENU hMenu = MenuHelper::CreateImageContextMenu(dpi, m_comicTwoPage, m_comicRTL, m_comicCoverFirst, m_comicSplitWide);
 
+        bool hasFile = (m_fileList.GetCurrentItem() != nullptr);
+        EnableMenuItem(hMenu, IDM_FILE_COPY_PATH, MF_BYCOMMAND | (hasFile ? MF_ENABLED : MF_GRAYED));
+
         // 현재 뷰 모드 체크 표시
         UINT curViewCmd = IDM_VIEW_FIT;
         if (m_viewMode == ViewMode::ActualSize) curViewCmd = IDM_VIEW_100;
@@ -972,6 +1093,9 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
         case IDM_FILE_COPY:
             CopyToClipboard();
             break;
+        case IDM_FILE_COPY_PATH:
+            CopyPathToClipboard();
+            break;
         case IDM_FILE_DELETE: {
             std::wstring nextToLoad;
             if (m_fileList.DeleteCurrentFile(hWnd, nextToLoad)) {
@@ -986,13 +1110,25 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
             break;
         }
         case IDM_CHECK_UPDATE:
-            AiOpenUpdater::CheckAndUpdateAsync(hWnd, L"easypic", L"EasyPic", L"1.4.6");
+            AiOpenUpdater::CheckAndUpdateAsync(hWnd, L"easypic", L"EasyPic", L"1.4.11");
             break;
         case IDM_SETTINGS: {
             AppConfig oldConfig = m_config;
             if (SettingsDialog::Show(hWnd, m_config) == IDOK) {
                 if (oldConfig.defaultViewMode != m_config.defaultViewMode) {
                     SetViewMode(m_config.defaultViewMode);
+                }
+                if (oldConfig.showOverlayInfo != m_config.showOverlayInfo) {
+                    m_showOverlay = m_config.showOverlayInfo;
+                    if (m_showOverlay && !m_exifLoadedForCurrent) {
+                        int idx1 = -1, idx2 = -1;
+                        GetVisibleIndices(idx1, idx2);
+                        const FileItem* item1 = m_fileList.GetItemAt(idx1);
+                        if (item1 && !item1->isFromArchive) {
+                            ExifManager::Instance().LoadExif(item1->filePath, m_currentExif);
+                            m_exifLoadedForCurrent = true;
+                        }
+                    }
                 }
                 if (oldConfig.autoRotateExif != m_config.autoRotateExif) {
                     ImageEngine::Instance().SetAutoRotate(m_config.autoRotateExif);
@@ -1051,8 +1187,7 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
             SetViewMode(ViewMode::FitWindowAlways);
             break;
         case VK_TAB:
-            m_showDetailedExif = !m_showDetailedExif;
-            InvalidateRect(hWnd, nullptr, FALSE);
+            ToggleOverlay();
             break;
         case VK_F11:
             ToggleFullscreen();
@@ -1080,15 +1215,15 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
         case 'O':
             if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) {
                 SendMessageW(hWnd, WM_COMMAND, IDM_FILE_OPEN, 0);
-            } else {
-                m_config.showOverlayInfo = !m_config.showOverlayInfo;
-                SettingsDialog::SaveConfigToRegistry(m_config);
-                InvalidateRect(hWnd, nullptr, FALSE);
             }
             break;
         case 'C':
             if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) {
-                CopyToClipboard();
+                if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) {
+                    CopyPathToClipboard();
+                } else {
+                    CopyToClipboard();
+                }
             }
             break;
         case 'R':
@@ -1508,28 +1643,78 @@ void MainWindow::OnPaint(HDC hdc) {
             }
         }
     } else {
-        // 이미지가 없을 때 안내 문구
+        // 이미지가 없을 때: 프로그램 아이콘을 가운데 크게 표시 + 안내 문구
+        EnsureEmptyLogoLoaded();
+
+        UINT dpi = GetDpiForWindow(m_hWnd);
+        if (dpi == 0) dpi = 96;
+
+        int logoSize = MulDiv(180, dpi, 96);
+        int maxSide = std::min(clientW, clientH) * 42 / 100;
+        if (logoSize > maxSide) {
+            logoSize = std::max(48, maxSide);
+        }
+
+        int gap1 = MulDiv(18, dpi, 96);
+        int titleH = MulDiv(34, dpi, 96);
+        int gap2 = MulDiv(8, dpi, 96);
+        int subH = MulDiv(48, dpi, 96);
+
+        int totalH = (m_hLogoBmp ? (logoSize + gap1) : 0) + titleH + gap2 + subH;
+        int startY = std::max((int)MulDiv(16, dpi, 96), (clientH - totalH) / 2);
+
+        int curY = startY;
+        if (m_hLogoBmp && m_logoW > 0 && m_logoH > 0) {
+            int logoX = (clientW - logoSize) / 2;
+            HDC hdcLogo = CreateCompatibleDC(hdc);
+            HGDIOBJ oldLogoBm = SelectObject(hdcLogo, m_hLogoBmp);
+
+            SetStretchBltMode(hdcMem, HALFTONE);
+            SetBrushOrgEx(hdcMem, 0, 0, nullptr);
+
+            BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+            GdiAlphaBlend(hdcMem, logoX, curY, logoSize, logoSize, hdcLogo, 0, 0, m_logoW, m_logoH, bf);
+
+            SelectObject(hdcLogo, oldLogoBm);
+            DeleteDC(hdcLogo);
+            curY += logoSize + gap1;
+        }
+
+        bool isLightBg = (m_config.bgTheme == BgTheme::LightGray);
         SetBkMode(hdcMem, TRANSPARENT);
-        SetTextColor(hdcMem, RGB(180, 180, 180));
-        HFONT hFont = CreateFontW(-18, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+
+        HFONT hTitleFont = CreateFontW(-MulDiv(24, dpi, 96), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"맑은 고딕");
-        HGDIOBJ oldFont = SelectObject(hdcMem, hFont);
-        RECT rcText = rc;
-        DrawTextW(hdcMem, L"열려있는 이미지가 없습니다.\n\n이미지 파일을 창 안으로 드래그 앤 드롭하거나\n우클릭 메뉴에서 [열기]를 선택하세요.", -1, &rcText, DT_CENTER | DT_VCENTER);
+        HGDIOBJ oldFont = SelectObject(hdcMem, hTitleFont);
+        SetTextColor(hdcMem, isLightBg ? RGB(30, 34, 42) : RGB(240, 244, 250));
+        RECT rcTitle = { 0, curY, clientW, curY + titleH };
+        DrawTextW(hdcMem, L"EasyPic", -1, &rcTitle, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         SelectObject(hdcMem, oldFont);
-        DeleteObject(hFont);
+        DeleteObject(hTitleFont);
+
+        curY += titleH + gap2;
+
+        HFONT hSubFont = CreateFontW(-MulDiv(14, dpi, 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"맑은 고딕");
+        oldFont = SelectObject(hdcMem, hSubFont);
+        SetTextColor(hdcMem, isLightBg ? RGB(90, 95, 105) : RGB(170, 176, 186));
+        RECT rcText = { MulDiv(24, dpi, 96), curY, clientW - MulDiv(24, dpi, 96), curY + subH };
+        DrawTextW(hdcMem, L"열려있는 이미지가 없습니다.\n이미지 파일을 창 안으로 드래그 앤 드롭하거나 Ctrl+O / 우클릭으로 여세요.", -1, &rcText, DT_CENTER | DT_TOP | DT_WORDBREAK);
+        SelectObject(hdcMem, oldFont);
+        DeleteObject(hSubFont);
     }
 
-    // 좌측 상단 정보 오버레이 렌더링 (상단 툴바가 떠있을 때는 오버레이와 겹치지 않게 숨김)
-    if (!m_showTopToolbar) {
-        DrawTopLeftInfo(hdcMem, rc);
-    }
+    // 좌측 상단 정보 오버레이 렌더링 (상단 툴바가 떠있을 때는 툴바 아래로 내려 겹침 방지)
+    DrawTopLeftInfo(hdcMem, rc);
 
     // 상단 마우스 호버 컨트롤 툴바 렌더링 (정보 및 표시 방식 조정)
     DrawTopToolbar(hdcMem, rc);
 
     // 하단 마우스 호버 네비게이션 바 렌더링
     DrawBottomNavBar(hdcMem, rc);
+
+    // 알림 토스트 메시지 렌더링
+    DrawToast(hdcMem, rc);
 
     // 화면 복사
     BitBlt(hdc, 0, 0, clientW, clientH, hdcMem, 0, 0, SRCCOPY);
@@ -1704,14 +1889,28 @@ void MainWindow::RenderIconGrid(HDC hdcMem, const RECT& rcClient) {
     DeleteObject(hFontLbl);
 }
 
+void MainWindow::ToggleOverlay() {
+    m_showOverlay = !m_showOverlay;
+    if (m_showOverlay && !m_exifLoadedForCurrent) {
+        int idx1 = -1, idx2 = -1;
+        GetVisibleIndices(idx1, idx2);
+        const FileItem* item1 = m_fileList.GetItemAt(idx1);
+        if (item1 && !item1->isFromArchive) {
+            ExifManager::Instance().LoadExif(item1->filePath, m_currentExif);
+            m_exifLoadedForCurrent = true;
+        }
+    }
+    InvalidateRect(m_hWnd, nullptr, FALSE);
+}
+
 void MainWindow::DrawTopLeftInfo(HDC hdc, const RECT& rcClient) {
-    if (!m_config.showOverlayInfo || !m_currentImage) return;
+    if (!m_showOverlay || !m_currentImage) return;
 
     UINT dpi = GetDpiForWindow(m_hWnd);
     int padX = MulDiv(10, dpi, 96);
     int padY = MulDiv(8, dpi, 96);
     int startX = MulDiv(15, dpi, 96);
-    int startY = MulDiv(15, dpi, 96);
+    int startY = m_showTopToolbar ? MulDiv(58, dpi, 96) : MulDiv(15, dpi, 96);
 
     std::wstring path = m_fileList.GetCurrentPath();
     LPCWSTR fName = PathFindFileNameW(path.c_str());
@@ -1732,32 +1931,30 @@ void MainWindow::DrawTopLeftInfo(HDC hdc, const RECT& rcClient) {
     }
     lines.push_back(line1);
 
-    if (m_showDetailedExif) {
-        if (!m_currentExif.dateTimeOriginal.empty()) {
-            lines.push_back(L"촬영 일시: " + m_currentExif.dateTimeOriginal);
-        }
-        std::wstring camInfo;
-        if (!m_currentExif.cameraMake.empty()) camInfo += m_currentExif.cameraMake + L" ";
-        if (!m_currentExif.cameraModel.empty()) camInfo += m_currentExif.cameraModel;
-        if (!camInfo.empty()) {
-            lines.push_back(L"카메라: " + camInfo);
-        }
-        if (!m_currentExif.lensModel.empty()) {
-            lines.push_back(L"렌즈: " + m_currentExif.lensModel);
-        }
-        std::wstring settings;
-        if (!m_currentExif.fNumber.empty()) settings += L"F/" + m_currentExif.fNumber + L"  ";
-        if (!m_currentExif.exposureTime.empty()) settings += m_currentExif.exposureTime + L"s  ";
-        if (!m_currentExif.isoSpeed.empty()) settings += L"ISO " + m_currentExif.isoSpeed + L"  ";
-        if (!m_currentExif.focalLength.empty()) settings += m_currentExif.focalLength + L"mm";
-        if (!settings.empty()) {
-            lines.push_back(L"촬영 설정: " + settings);
-        }
-        if (lines.size() == 1) {
-            lines.push_back(L"(상세 EXIF 정보 없음)");
-        }
-        lines.push_back(L"[Tab] 키: 상세 정보 숨김  |  [O] 키: 오버레이 켜기/끄기");
+    if (!m_currentExif.dateTimeOriginal.empty()) {
+        lines.push_back(L"촬영 일시: " + m_currentExif.dateTimeOriginal);
     }
+    std::wstring camInfo;
+    if (!m_currentExif.cameraMake.empty()) camInfo += m_currentExif.cameraMake + L" ";
+    if (!m_currentExif.cameraModel.empty()) camInfo += m_currentExif.cameraModel;
+    if (!camInfo.empty()) {
+        lines.push_back(L"카메라: " + camInfo);
+    }
+    if (!m_currentExif.lensModel.empty()) {
+        lines.push_back(L"렌즈: " + m_currentExif.lensModel);
+    }
+    std::wstring settings;
+    if (!m_currentExif.fNumber.empty()) settings += L"F/" + m_currentExif.fNumber + L"  ";
+    if (!m_currentExif.exposureTime.empty()) settings += m_currentExif.exposureTime + L"s  ";
+    if (!m_currentExif.isoSpeed.empty()) settings += L"ISO " + m_currentExif.isoSpeed + L"  ";
+    if (!m_currentExif.focalLength.empty()) settings += m_currentExif.focalLength + L"mm";
+    if (!settings.empty()) {
+        lines.push_back(L"촬영 설정: " + settings);
+    }
+    if (lines.size() == 1) {
+        lines.push_back(L"(상세 EXIF 정보 없음)");
+    }
+    lines.push_back(L"[Tab] / [ℹ️ 정보] : 오버레이 끄기");
 
     HFONT hFont = CreateFontW(-MulDiv(13, dpi, 96), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"맑은 고딕");
@@ -1794,7 +1991,7 @@ void MainWindow::DrawTopLeftInfo(HDC hdc, const RECT& rcClient) {
         RECT rcLine = { startX + padX, curY, startX + boxW - padX, curY + lineH };
         if (i == 0) {
             SetTextColor(hdc, RGB(255, 255, 255));
-        } else if (i == lines.size() - 1 && m_showDetailedExif) {
+        } else if (i == lines.size() - 1) {
             SetTextColor(hdc, RGB(140, 180, 220));
         } else {
             SetTextColor(hdc, RGB(220, 220, 220));
@@ -1863,8 +2060,8 @@ void MainWindow::DrawTopToolbar(HDC hdc, const RECT& rcClient) {
 
     m_rcBtnExif = { curX, btnY, curX + btnInfoW, btnY + btnH };
     bool hoverExif = (m_hoverTopBtn == 6);
-    COLORREF bgExif = m_showDetailedExif ? RGB(45, 125, 230) : (hoverExif ? RGB(55, 55, 55) : RGB(38, 38, 38));
-    COLORREF borderExif = m_showDetailedExif ? RGB(90, 160, 255) : (hoverExif ? RGB(90, 90, 90) : RGB(60, 60, 60));
+    COLORREF bgExif = m_showOverlay ? RGB(45, 125, 230) : (hoverExif ? RGB(55, 55, 55) : RGB(38, 38, 38));
+    COLORREF borderExif = m_showOverlay ? RGB(90, 160, 255) : (hoverExif ? RGB(90, 90, 90) : RGB(60, 60, 60));
     HBRUSH hbrExif = CreateSolidBrush(bgExif);
     HPEN hPenExif = CreatePen(PS_SOLID, 1, borderExif);
     SelectObject(hdc, hbrExif);
@@ -2080,4 +2277,49 @@ void MainWindow::DrawBottomNavBar(HDC hdc, const RECT& rcClient) {
 
     SelectObject(hdc, oldFont);
     DeleteObject(hFontBtn);
+}
+
+void MainWindow::DrawToast(HDC hdc, const RECT& rcClient) {
+    if (m_toastText.empty()) return;
+
+    UINT dpi = GetDpiForWindow(m_hWnd);
+    if (dpi == 0) dpi = 96;
+
+    int clientW = rcClient.right - rcClient.left;
+    int clientH = rcClient.bottom - rcClient.top;
+    if (clientW < 100 || clientH < 100) return;
+
+    HFONT hFont = CreateFontW(-MulDiv(13, dpi, 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"맑은 고딕");
+    HGDIOBJ oldFont = SelectObject(hdc, hFont);
+
+    int maxTextW = std::max((int)MulDiv(220, dpi, 96), clientW - MulDiv(80, dpi, 96));
+    RECT rcCalc = { 0, 0, maxTextW, 0 };
+    DrawTextW(hdc, m_toastText.c_str(), -1, &rcCalc, DT_CALCRECT | DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+
+    int padX = MulDiv(18, dpi, 96);
+    int padY = MulDiv(10, dpi, 96);
+    int boxW = std::min(clientW - MulDiv(32, dpi, 96), (int)(rcCalc.right - rcCalc.left) + padX * 2);
+    int boxH = (rcCalc.bottom - rcCalc.top) + padY * 2;
+    int bottomMargin = m_showBottomNav ? MulDiv(74, dpi, 96) : MulDiv(28, dpi, 96);
+    int boxX = (clientW - boxW) / 2;
+    int boxY = std::max((int)MulDiv(20, dpi, 96), clientH - boxH - bottomMargin);
+
+    HBRUSH hbrBg = CreateSolidBrush(RGB(26, 30, 36));
+    HPEN hPen = CreatePen(PS_SOLID, 1, RGB(70, 145, 240));
+    HGDIOBJ oldBr = SelectObject(hdc, hbrBg);
+    HGDIOBJ oldPen = SelectObject(hdc, hPen);
+    RoundRect(hdc, boxX, boxY, boxX + boxW, boxY + boxH, MulDiv(10, dpi, 96), MulDiv(10, dpi, 96));
+    SelectObject(hdc, oldPen);
+    SelectObject(hdc, oldBr);
+    DeleteObject(hPen);
+    DeleteObject(hbrBg);
+
+    RECT rcText = { boxX + padX, boxY + padY, boxX + boxW - padX, boxY + boxH - padY };
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, RGB(240, 244, 250));
+    DrawTextW(hdc, m_toastText.c_str(), -1, &rcText, DT_CENTER | DT_VCENTER | DT_WORDBREAK | DT_NOPREFIX);
+
+    SelectObject(hdc, oldFont);
+    DeleteObject(hFont);
 }

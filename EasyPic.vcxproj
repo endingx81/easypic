@@ -60,7 +60,7 @@
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_DEBUG;_WINDOWS;UNICODE;_UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)src;$(ProjectDir)src\core;$(ProjectDir)src\ui;$(ProjectDir)src\shell;$(ProjectDir)res;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)src;$(ProjectDir)src\core;$(ProjectDir)src\ui;$(ProjectDir)src\shell;$(ProjectDir)res;$(ProjectDir)third_party\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
     </ClCompile>
@@ -88,7 +88,7 @@
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;NDEBUG;_WINDOWS;UNICODE;_UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)src;$(ProjectDir)src\core;$(ProjectDir)src\ui;$(ProjectDir)src\shell;$(ProjectDir)res;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)src;$(ProjectDir)src\core;$(ProjectDir)src\ui;$(ProjectDir)src\shell;$(ProjectDir)res;$(ProjectDir)third_party\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <Optimization>MaxSpeed</Optimization>
@@ -102,7 +102,8 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>windowscodecs.lib;propsys.lib;comctl32.lib;shlwapi.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;dwmapi.lib;uxtheme.lib;advapi32.lib;user32.lib;gdi32.lib;msimg32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(ProjectDir)third_party\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>windowscodecs.lib;propsys.lib;comctl32.lib;shlwapi.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;dwmapi.lib;uxtheme.lib;advapi32.lib;user32.lib;gdi32.lib;msimg32.lib;libwebpdecoder.lib;libwebpdemux.lib;heif.lib;libde265.lib;aom.lib;jxl_dec.lib;jxl_cms.lib;jxl_threads.lib;hwy.lib;brotlidec.lib;brotlicommon.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <EnableUAC>true</EnableUAC>
       <UACExecutionLevel>AsInvoker</UACExecutionLevel>
     </Link>
@@ -116,6 +117,7 @@
     <ClInclude Include="src\core\miniz.h" />
     <ClInclude Include="src\core\ImageEngine.h" />
     <ClInclude Include="src\core\CustomImageDecoders.h" />
+    <ClInclude Include="src\core\ExtraCodecDecoders.h" />
     <ClInclude Include="src\core\ExifManager.h" />
     <ClInclude Include="src\core\FileList.h" />
     <ClInclude Include="src\shell\FileAssociation.h" />
@@ -129,6 +131,7 @@
     <ClCompile Include="src\core\miniz.c" />
     <ClCompile Include="src\core\ImageEngine.cpp" />
     <ClCompile Include="src\core\CustomImageDecoders.cpp" />
+    <ClCompile Include="src\core\ExtraCodecDecoders.cpp" />
     <ClCompile Include="src\core\ExifManager.cpp" />
     <ClCompile Include="src\core\FileList.cpp" />
     <ClCompile Include="src\shell\FileAssociation.cpp" />
