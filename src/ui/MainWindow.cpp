@@ -1110,7 +1110,7 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
             break;
         }
         case IDM_CHECK_UPDATE:
-            AiOpenUpdater::CheckAndUpdateAsync(hWnd, L"easypic", L"EasyPic", L"1.4.11");
+            AiOpenUpdater::CheckAndUpdateAsync(hWnd, L"easypic", L"EasyPic", L"1.4.12");
             break;
         case IDM_SETTINGS: {
             AppConfig oldConfig = m_config;
