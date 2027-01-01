@@ -125,7 +125,8 @@
     <ClInclude Include="src\ui\ExifDialog.h" />
     <ClInclude Include="src\ui\SettingsDialog.h" />
     <ClInclude Include="src\ui\MenuHelper.h" />
-    <ClInclude Include="src\ui\ImageBatchDialog.h" />
+    <ClInclude Include="src\ui\ImageBatchDialog.h" />
+    <ClInclude Include="src\ui\Theme.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\core\miniz.c" />

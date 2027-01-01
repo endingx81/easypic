@@ -19,16 +19,16 @@ BEGIN
     GROUPBOX        "태그 메타데이터 편집", IDC_GRP_EXIF_EDIT, 10, 155, 340, 120
     
     LTEXT           "촬영 일시 (YYYY-MM-DD HH:MM:SS):", IDC_LBL_DATETIME, 18, 170, 140, 10, SS_LEFTNOWORDWRAP
-    EDITTEXT        IDC_EDT_DATETIME, 160, 168, 180, 13, ES_AUTOHSCROLL
+    EDITTEXT        IDC_EDT_DATETIME, 160, 168, 180, 13, ES_AUTOHSCROLL | ES_MULTILINE
     
     LTEXT           "카메라 모델:", IDC_LBL_CAMERA, 18, 190, 140, 10, SS_LEFTNOWORDWRAP
-    EDITTEXT        IDC_EDT_CAMERA, 160, 188, 180, 13, ES_AUTOHSCROLL
+    EDITTEXT        IDC_EDT_CAMERA, 160, 188, 180, 13, ES_AUTOHSCROLL | ES_MULTILINE
     
     LTEXT           "설명 / 제목 (Description):", IDC_LBL_DESC, 18, 210, 140, 10, SS_LEFTNOWORDWRAP
-    EDITTEXT        IDC_EDT_DESC, 160, 208, 180, 13, ES_AUTOHSCROLL
+    EDITTEXT        IDC_EDT_DESC, 160, 208, 180, 13, ES_AUTOHSCROLL | ES_MULTILINE
     
     LTEXT           "작가 / 저작권자 (Artist):", IDC_LBL_ARTIST, 18, 230, 140, 10, SS_LEFTNOWORDWRAP
-    EDITTEXT        IDC_EDT_ARTIST, 160, 228, 180, 13, ES_AUTOHSCROLL
+    EDITTEXT        IDC_EDT_ARTIST, 160, 228, 180, 13, ES_AUTOHSCROLL | ES_MULTILINE
     
     PUSHBUTTON      "메타데이터 저장(&S)", IDC_BTN_SAVE_EXIF, 160, 252, 90, 16
     PUSHBUTTON      "원래대로", IDC_BTN_RESET_EXIF, 260, 252, 80, 16
@@ -90,8 +90,8 @@ END
 
 // Version Information
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION     1,4,12,0
-PRODUCTVERSION  1,4,12,0
+FILEVERSION     1,4,13,0
+PRODUCTVERSION  1,4,13,0
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 FILEFLAGS       0x0L
 FILEOS          VOS_NT_WINDOWS32
@@ -104,12 +104,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "ai-open.kr"
             VALUE "FileDescription",  "EasyPic - 초고속 스마트 이미지 뷰어"
-            VALUE "FileVersion",      "1.4.12.0"
+            VALUE "FileVersion",      "1.4.13.0"
             VALUE "InternalName",     "EasyPic"
             VALUE "LegalCopyright",   "Copyright (C) 2026 ai-open.kr"
             VALUE "OriginalFilename", "EasyPic.exe"
             VALUE "ProductName",      "EasyPic"
-            VALUE "ProductVersion",   "1.4.12"
+            VALUE "ProductVersion",   "1.4.13"
         END
     END
     BLOCK "VarFileInfo"

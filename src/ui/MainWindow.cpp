@@ -2,6 +2,7 @@
 #include "ExifDialog.h"
 #include "SettingsDialog.h"
 #include "ImageBatchDialog.h"
+#include "Theme.h"
 #include "../../../common/AiOpenUpdater.h"
 #include <commdlg.h>
 
@@ -121,9 +122,9 @@ bool MainWindow::Create(HINSTANCE hInstance, int nCmdShow) {
     BOOL darkMode = FALSE;
     DwmSetWindowAttribute(m_hWnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &darkMode, sizeof(darkMode));
 
-    // Windows 11 세련된 라이트 캡션바 및 다크 텍스트 적용
-    COLORREF captionColor = RGB(242, 243, 245);
-    COLORREF textColor = RGB(25, 25, 25);
+    // clearMax v1.46 기준: 흰 캡션바 + 본문색 텍스트
+    COLORREF captionColor = EasyPicTheme::kWhite;
+    COLORREF textColor = EasyPicTheme::kText;
     DwmSetWindowAttribute(m_hWnd, 35 /* DWMWA_CAPTION_COLOR */, &captionColor, sizeof(captionColor));
     DwmSetWindowAttribute(m_hWnd, 36 /* DWMWA_TEXT_COLOR */, &textColor, sizeof(textColor));
 
@@ -1110,7 +1111,7 @@ LRESULT MainWindow::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
             break;
         }
         case IDM_CHECK_UPDATE:
-            AiOpenUpdater::CheckAndUpdateAsync(hWnd, L"easypic", L"EasyPic", L"1.4.12");
+            AiOpenUpdater::CheckAndUpdateAsync(hWnd, L"easypic", L"EasyPic", L"1.4.13");
             break;
         case IDM_SETTINGS: {
             AppConfig oldConfig = m_config;
@@ -1686,7 +1687,7 @@ void MainWindow::OnPaint(HDC hdc) {
         HFONT hTitleFont = CreateFontW(-MulDiv(24, dpi, 96), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"맑은 고딕");
         HGDIOBJ oldFont = SelectObject(hdcMem, hTitleFont);
-        SetTextColor(hdcMem, isLightBg ? RGB(30, 34, 42) : RGB(240, 244, 250));
+        SetTextColor(hdcMem, isLightBg ? EasyPicTheme::kText : RGB(255, 255, 255));
         RECT rcTitle = { 0, curY, clientW, curY + titleH };
         DrawTextW(hdcMem, L"EasyPic", -1, &rcTitle, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         SelectObject(hdcMem, oldFont);
@@ -1697,7 +1698,7 @@ void MainWindow::OnPaint(HDC hdc) {
         HFONT hSubFont = CreateFontW(-MulDiv(14, dpi, 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"맑은 고딕");
         oldFont = SelectObject(hdcMem, hSubFont);
-        SetTextColor(hdcMem, isLightBg ? RGB(90, 95, 105) : RGB(170, 176, 186));
+        SetTextColor(hdcMem, isLightBg ? EasyPicTheme::kSub : RGB(209, 213, 219));
         RECT rcText = { MulDiv(24, dpi, 96), curY, clientW - MulDiv(24, dpi, 96), curY + subH };
         DrawTextW(hdcMem, L"열려있는 이미지가 없습니다.\n이미지 파일을 창 안으로 드래그 앤 드롭하거나 Ctrl+O / 우클릭으로 여세요.", -1, &rcText, DT_CENTER | DT_TOP | DT_WORDBREAK);
         SelectObject(hdcMem, oldFont);
@@ -1824,12 +1825,12 @@ void MainWindow::RenderIconGrid(HDC hdcMem, const RECT& rcClient) {
 
             RECT rcCard = { cardX, cardY, cardX + c.cardW, cardY + c.cardH };
 
-            // 1. 카드 배경 (다크 둥근 사각형)
-            HBRUSH hbrCard = CreateSolidBrush(RGB(28, 28, 28));
-            HPEN hPenCard = CreatePen(PS_SOLID, 1, RGB(55, 55, 55));
+            // 1. 카드 배경 (흰 카드 + 옅은 테두리, 네모 모서리)
+            HBRUSH hbrCard = CreateSolidBrush(EasyPicTheme::kWhite);
+            HPEN hPenCard = CreatePen(PS_SOLID, 1, EasyPicTheme::kBorder);
             HGDIOBJ oldBr = SelectObject(hdcMem, hbrCard);
             HGDIOBJ oldPen = SelectObject(hdcMem, hPenCard);
-            RoundRect(hdcMem, rcCard.left, rcCard.top, rcCard.right, rcCard.bottom, MulDiv(8, dpi, 96), MulDiv(8, dpi, 96));
+            Rectangle(hdcMem, rcCard.left, rcCard.top, rcCard.right, rcCard.bottom);
             SelectObject(hdcMem, oldPen);
             SelectObject(hdcMem, oldBr);
             DeleteObject(hPenCard);
@@ -1863,11 +1864,11 @@ void MainWindow::RenderIconGrid(HDC hdcMem, const RECT& rcClient) {
             RECT rcLbl = { cardX + MulDiv(4, dpi, 96), cardY + c.cardH - labelH - MulDiv(4, dpi, 96),
                            cardX + c.cardW - MulDiv(4, dpi, 96), cardY + c.cardH - MulDiv(4, dpi, 96) };
 
-            HBRUSH hbrPill = CreateSolidBrush(RGB(40, 40, 40));
-            HPEN hPenPill = CreatePen(PS_SOLID, 1, RGB(65, 65, 65));
+            HBRUSH hbrPill = CreateSolidBrush(EasyPicTheme::kLightGray);
+            HPEN hPenPill = CreatePen(PS_SOLID, 1, EasyPicTheme::kCardBorder);
             SelectObject(hdcMem, hbrPill);
             SelectObject(hdcMem, hPenPill);
-            RoundRect(hdcMem, rcLbl.left, rcLbl.top, rcLbl.right, rcLbl.bottom, MulDiv(4, dpi, 96), MulDiv(4, dpi, 96));
+            Rectangle(hdcMem, rcLbl.left, rcLbl.top, rcLbl.right, rcLbl.bottom);
             SelectObject(hdcMem, oldPen);
             SelectObject(hdcMem, oldBr);
             DeleteObject(hPenPill);
@@ -1876,7 +1877,7 @@ void MainWindow::RenderIconGrid(HDC hdcMem, const RECT& rcClient) {
             wchar_t szDim[64];
             swprintf_s(szDim, L"%u × %u", c.imgW, c.imgH);
             SetBkMode(hdcMem, TRANSPARENT);
-            SetTextColor(hdcMem, RGB(225, 225, 225));
+            SetTextColor(hdcMem, EasyPicTheme::kText);
             DrawTextW(hdcMem, szDim, -1, &rcLbl, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             curX += c.cardW + gap;
@@ -1974,12 +1975,12 @@ void MainWindow::DrawTopLeftInfo(HDC hdc, const RECT& rcClient) {
 
     RECT rcBox = { startX, startY, startX + boxW, startY + boxH };
 
-    // 반투명 다크 배경 박스
-    HBRUSH hbrBg = CreateSolidBrush(RGB(18, 18, 18));
-    HPEN hPen = CreatePen(PS_SOLID, 1, RGB(60, 60, 60));
+    // 흰 카드 + 옅은 테두리, 네모 모서리
+    HBRUSH hbrBg = CreateSolidBrush(EasyPicTheme::kWhite);
+    HPEN hPen = CreatePen(PS_SOLID, 1, EasyPicTheme::kBorder);
     HGDIOBJ oldBr = SelectObject(hdc, hbrBg);
     HGDIOBJ oldPen = SelectObject(hdc, hPen);
-    RoundRect(hdc, rcBox.left, rcBox.top, rcBox.right, rcBox.bottom, MulDiv(8, dpi, 96), MulDiv(8, dpi, 96));
+    Rectangle(hdc, rcBox.left, rcBox.top, rcBox.right, rcBox.bottom);
     SelectObject(hdc, oldPen);
     SelectObject(hdc, oldBr);
     DeleteObject(hPen);
@@ -1990,11 +1991,11 @@ void MainWindow::DrawTopLeftInfo(HDC hdc, const RECT& rcClient) {
     for (size_t i = 0; i < lines.size(); ++i) {
         RECT rcLine = { startX + padX, curY, startX + boxW - padX, curY + lineH };
         if (i == 0) {
-            SetTextColor(hdc, RGB(255, 255, 255));
+            SetTextColor(hdc, EasyPicTheme::kText);
         } else if (i == lines.size() - 1) {
-            SetTextColor(hdc, RGB(140, 180, 220));
+            SetTextColor(hdc, EasyPicTheme::kBlue);
         } else {
-            SetTextColor(hdc, RGB(220, 220, 220));
+            SetTextColor(hdc, EasyPicTheme::kSub);
         }
         DrawTextW(hdc, lines[i].c_str(), -1, &rcLine, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         curY += lineH;
@@ -2018,12 +2019,12 @@ void MainWindow::DrawTopToolbar(HDC hdc, const RECT& rcClient) {
 
     RECT rcBar = { barX, barY, barX + barW, barY + barH };
 
-    // 반투명 다크 배경 바
-    HBRUSH hbrBar = CreateSolidBrush(RGB(24, 24, 24));
-    HPEN hPen = CreatePen(PS_SOLID, 1, RGB(70, 70, 70));
+    // 흰 배경 바 + 옅은 테두리, 네모 모서리
+    HBRUSH hbrBar = CreateSolidBrush(EasyPicTheme::kWhite);
+    HPEN hPen = CreatePen(PS_SOLID, 1, EasyPicTheme::kBorder);
     HGDIOBJ oldBr = SelectObject(hdc, hbrBar);
     HGDIOBJ oldPen = SelectObject(hdc, hPen);
-    RoundRect(hdc, rcBar.left, rcBar.top, rcBar.right, rcBar.bottom, MulDiv(8, dpi, 96), MulDiv(8, dpi, 96));
+    Rectangle(hdc, rcBar.left, rcBar.top, rcBar.right, rcBar.bottom);
     SelectObject(hdc, oldPen);
     SelectObject(hdc, oldBr);
     DeleteObject(hPen);
@@ -2060,20 +2061,20 @@ void MainWindow::DrawTopToolbar(HDC hdc, const RECT& rcClient) {
 
     m_rcBtnExif = { curX, btnY, curX + btnInfoW, btnY + btnH };
     bool hoverExif = (m_hoverTopBtn == 6);
-    COLORREF bgExif = m_showOverlay ? RGB(45, 125, 230) : (hoverExif ? RGB(55, 55, 55) : RGB(38, 38, 38));
-    COLORREF borderExif = m_showOverlay ? RGB(90, 160, 255) : (hoverExif ? RGB(90, 90, 90) : RGB(60, 60, 60));
+    COLORREF bgExif = m_showOverlay ? EasyPicTheme::kBlue : (hoverExif ? EasyPicTheme::kHoverBg : EasyPicTheme::kWhite);
+    COLORREF borderExif = m_showOverlay ? EasyPicTheme::kBlue : EasyPicTheme::kBorder;
     HBRUSH hbrExif = CreateSolidBrush(bgExif);
     HPEN hPenExif = CreatePen(PS_SOLID, 1, borderExif);
     SelectObject(hdc, hbrExif);
     SelectObject(hdc, hPenExif);
-    RoundRect(hdc, m_rcBtnExif.left, m_rcBtnExif.top, m_rcBtnExif.right, m_rcBtnExif.bottom, MulDiv(5, dpi, 96), MulDiv(5, dpi, 96));
+    Rectangle(hdc, m_rcBtnExif.left, m_rcBtnExif.top, m_rcBtnExif.right, m_rcBtnExif.bottom);
     SelectObject(hdc, oldPen);
     SelectObject(hdc, oldBr);
     DeleteObject(hPenExif);
     DeleteObject(hbrExif);
 
     SelectObject(hdc, hFontBold);
-    SetTextColor(hdc, RGB(255, 255, 255));
+    SetTextColor(hdc, m_showOverlay ? RGB(255, 255, 255) : EasyPicTheme::kText);
     DrawTextW(hdc, L"ℹ️ 정보", -1, &m_rcBtnExif, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     curX += btnInfoW + MulDiv(8, dpi, 96);
@@ -2086,7 +2087,7 @@ void MainWindow::DrawTopToolbar(HDC hdc, const RECT& rcClient) {
     // 텍스트 정보 그리기 (curX부터 rightStartX 사이)
     RECT rcText = { curX, barY, rightStartX - MulDiv(8, dpi, 96), barY + barH };
     SelectObject(hdc, hFontInfo);
-    SetTextColor(hdc, RGB(225, 225, 225));
+    SetTextColor(hdc, EasyPicTheme::kSub);
     DrawTextW(hdc, szInfo, -1, &rcText, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
     // 2. 우측 표시 방식 버튼들
@@ -2110,21 +2111,21 @@ void MainWindow::DrawTopToolbar(HDC hdc, const RECT& rcClient) {
         *(btns[i].pRc) = { bx, btnY, bx + btnViewW, btnY + btnH };
         bool isHover = (m_hoverTopBtn == btns[i].id);
 
-        COLORREF bgClr = btns[i].isActive ? RGB(45, 125, 230) : (isHover ? RGB(55, 55, 55) : RGB(38, 38, 38));
-        COLORREF borderClr = btns[i].isActive ? RGB(90, 160, 255) : (isHover ? RGB(90, 90, 90) : RGB(60, 60, 60));
+        COLORREF bgClr = btns[i].isActive ? EasyPicTheme::kBlue : (isHover ? EasyPicTheme::kHoverBg : EasyPicTheme::kWhite);
+        COLORREF borderClr = btns[i].isActive ? EasyPicTheme::kBlue : EasyPicTheme::kBorder;
 
         HBRUSH hbrBtn = CreateSolidBrush(bgClr);
         HPEN hPenB = CreatePen(PS_SOLID, 1, borderClr);
         SelectObject(hdc, hbrBtn);
         SelectObject(hdc, hPenB);
-        RoundRect(hdc, btns[i].pRc->left, btns[i].pRc->top, btns[i].pRc->right, btns[i].pRc->bottom, MulDiv(5, dpi, 96), MulDiv(5, dpi, 96));
+        Rectangle(hdc, btns[i].pRc->left, btns[i].pRc->top, btns[i].pRc->right, btns[i].pRc->bottom);
         SelectObject(hdc, oldPen);
         SelectObject(hdc, oldBr);
         DeleteObject(hPenB);
         DeleteObject(hbrBtn);
 
         SelectObject(hdc, btns[i].isActive ? hFontBold : hFontInfo);
-        SetTextColor(hdc, btns[i].isActive ? RGB(255, 255, 255) : (isHover ? RGB(255, 255, 255) : RGB(200, 200, 200)));
+        SetTextColor(hdc, btns[i].isActive ? RGB(255, 255, 255) : EasyPicTheme::kText);
         DrawTextW(hdc, btns[i].text, -1, btns[i].pRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         bx += btnViewW + MulDiv(5, dpi, 96);
@@ -2150,12 +2151,12 @@ void MainWindow::DrawBottomNavBar(HDC hdc, const RECT& rcClient) {
 
     RECT rcBar = { barX, barY, barX + barW, barY + barH };
 
-    // 반투명 플로팅 컨트롤 바 배경
-    HBRUSH hbrBar = CreateSolidBrush(RGB(24, 24, 24));
-    HPEN hPen = CreatePen(PS_SOLID, 1, RGB(70, 70, 70));
+    // 흰 플로팅 컨트롤 바 + 옅은 테두리, 네모 모서리
+    HBRUSH hbrBar = CreateSolidBrush(EasyPicTheme::kWhite);
+    HPEN hPen = CreatePen(PS_SOLID, 1, EasyPicTheme::kBorder);
     HGDIOBJ oldBr = SelectObject(hdc, hbrBar);
     HGDIOBJ oldPen = SelectObject(hdc, hPen);
-    RoundRect(hdc, rcBar.left, rcBar.top, rcBar.right, rcBar.bottom, MulDiv(10, dpi, 96), MulDiv(10, dpi, 96));
+    Rectangle(hdc, rcBar.left, rcBar.top, rcBar.right, rcBar.bottom);
     SelectObject(hdc, oldPen);
     SelectObject(hdc, oldBr);
     DeleteObject(hPen);
@@ -2167,12 +2168,12 @@ void MainWindow::DrawBottomNavBar(HDC hdc, const RECT& rcClient) {
 
     // 1. [◀ 이전] 버튼
     m_rcPrevBtn = { barX + MulDiv(8, dpi, 96), btnY, barX + MulDiv(8, dpi, 96) + btnW, btnY + btnH };
-    COLORREF clrPrev = m_hoverPrevBtn ? RGB(45, 125, 230) : RGB(40, 40, 40);
+    COLORREF clrPrev = m_hoverPrevBtn ? EasyPicTheme::kBlue : EasyPicTheme::kWhite;
     HBRUSH hbrPrev = CreateSolidBrush(clrPrev);
-    HPEN hPenBtn = CreatePen(PS_SOLID, 1, m_hoverPrevBtn ? RGB(80, 160, 255) : RGB(60, 60, 60));
+    HPEN hPenBtn = CreatePen(PS_SOLID, 1, m_hoverPrevBtn ? EasyPicTheme::kBlue : EasyPicTheme::kBorder);
     SelectObject(hdc, hbrPrev);
     SelectObject(hdc, hPenBtn);
-    RoundRect(hdc, m_rcPrevBtn.left, m_rcPrevBtn.top, m_rcPrevBtn.right, m_rcPrevBtn.bottom, MulDiv(6, dpi, 96), MulDiv(6, dpi, 96));
+    Rectangle(hdc, m_rcPrevBtn.left, m_rcPrevBtn.top, m_rcPrevBtn.right, m_rcPrevBtn.bottom);
     SelectObject(hdc, oldPen);
     SelectObject(hdc, oldBr);
     DeleteObject(hPenBtn);
@@ -2183,12 +2184,12 @@ void MainWindow::DrawBottomNavBar(HDC hdc, const RECT& rcClient) {
     int nextBtnX = barX + barW - MulDiv(8, dpi, 96) - countW - MulDiv(6, dpi, 96) - btnW;
     m_rcNextBtn = { nextBtnX, btnY, nextBtnX + btnW, btnY + btnH };
 
-    COLORREF clrNext = m_hoverNextBtn ? RGB(45, 125, 230) : RGB(40, 40, 40);
+    COLORREF clrNext = m_hoverNextBtn ? EasyPicTheme::kBlue : EasyPicTheme::kWhite;
     HBRUSH hbrNext = CreateSolidBrush(clrNext);
-    HPEN hPenNext = CreatePen(PS_SOLID, 1, m_hoverNextBtn ? RGB(80, 160, 255) : RGB(60, 60, 60));
+    HPEN hPenNext = CreatePen(PS_SOLID, 1, m_hoverNextBtn ? EasyPicTheme::kBlue : EasyPicTheme::kBorder);
     SelectObject(hdc, hbrNext);
     SelectObject(hdc, hPenNext);
-    RoundRect(hdc, m_rcNextBtn.left, m_rcNextBtn.top, m_rcNextBtn.right, m_rcNextBtn.bottom, MulDiv(6, dpi, 96), MulDiv(6, dpi, 96));
+    Rectangle(hdc, m_rcNextBtn.left, m_rcNextBtn.top, m_rcNextBtn.right, m_rcNextBtn.bottom);
     SelectObject(hdc, oldPen);
     SelectObject(hdc, oldBr);
     DeleteObject(hPenNext);
@@ -2207,12 +2208,12 @@ void MainWindow::DrawBottomNavBar(HDC hdc, const RECT& rcClient) {
 
     m_rcTrackbar = { trackLeft, barY + MulDiv(4, dpi, 96), trackRight, barY + barH - MulDiv(4, dpi, 96) };
 
-    // 트랙바 배경 그리기 (어두운 레일)
-    HBRUSH hbrTrackBg = CreateSolidBrush(RGB(50, 50, 50));
-    HPEN hPenTrackBg = CreatePen(PS_SOLID, 1, RGB(70, 70, 70));
+    // 트랙바 배경 그리기 (밝은 회색 레일, 네모)
+    HBRUSH hbrTrackBg = CreateSolidBrush(EasyPicTheme::kLightGray);
+    HPEN hPenTrackBg = CreatePen(PS_SOLID, 1, EasyPicTheme::kBorder);
     SelectObject(hdc, hbrTrackBg);
     SelectObject(hdc, hPenTrackBg);
-    RoundRect(hdc, trackLeft, trackTop, trackRight, trackBottom, trackH, trackH);
+    Rectangle(hdc, trackLeft, trackTop, trackRight, trackBottom);
     SelectObject(hdc, oldPen);
     SelectObject(hdc, oldBr);
     DeleteObject(hPenTrackBg);
@@ -2228,31 +2229,31 @@ void MainWindow::DrawBottomNavBar(HDC hdc, const RECT& rcClient) {
     int fillW = (int)(ratio * trackW);
 
     if (fillW > 0) {
-        HBRUSH hbrFill = CreateSolidBrush(RGB(45, 125, 230));
-        HPEN hPenFill = CreatePen(PS_SOLID, 1, RGB(70, 150, 255));
+        HBRUSH hbrFill = CreateSolidBrush(EasyPicTheme::kBlue);
+        HPEN hPenFill = CreatePen(PS_SOLID, 1, EasyPicTheme::kBlue);
         SelectObject(hdc, hbrFill);
         SelectObject(hdc, hPenFill);
-        RoundRect(hdc, trackLeft, trackTop, trackLeft + fillW, trackBottom, trackH, trackH);
+        Rectangle(hdc, trackLeft, trackTop, trackLeft + fillW, trackBottom);
         SelectObject(hdc, oldPen);
         SelectObject(hdc, oldBr);
         DeleteObject(hPenFill);
         DeleteObject(hbrFill);
     }
 
-    // 원형 썸(Thumb) 핸들 그리기
+    // 네모 썸(Thumb) 핸들 그리기
     int thumbX = trackLeft + fillW;
     int thumbR = MulDiv(7, dpi, 96);
     if (m_hoverTrackbar || m_isDraggingTrackbar) thumbR += MulDiv(2, dpi, 96);
 
     m_rcTrackThumb = { thumbX - thumbR - 2, barMidY - thumbR - 2, thumbX + thumbR + 2, barMidY + thumbR + 2 };
 
-    COLORREF clrThumbBg = (m_isDraggingTrackbar || m_hoverTrackbar) ? RGB(255, 255, 255) : RGB(230, 230, 230);
-    COLORREF clrThumbBorder = RGB(45, 125, 230);
+    COLORREF clrThumbBg = (m_isDraggingTrackbar || m_hoverTrackbar) ? EasyPicTheme::kBlue : EasyPicTheme::kWhite;
+    COLORREF clrThumbBorder = EasyPicTheme::kBlue;
     HBRUSH hbrThumb = CreateSolidBrush(clrThumbBg);
     HPEN hPenThumb = CreatePen(PS_SOLID, MulDiv(2, dpi, 96), clrThumbBorder);
     SelectObject(hdc, hbrThumb);
     SelectObject(hdc, hPenThumb);
-    Ellipse(hdc, thumbX - thumbR, barMidY - thumbR, thumbX + thumbR, barMidY + thumbR);
+    Rectangle(hdc, thumbX - thumbR, barMidY - thumbR, thumbX + thumbR, barMidY + thumbR);
     SelectObject(hdc, oldPen);
     SelectObject(hdc, oldBr);
     DeleteObject(hPenThumb);
@@ -2264,15 +2265,16 @@ void MainWindow::DrawBottomNavBar(HDC hdc, const RECT& rcClient) {
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"맑은 고딕");
     HGDIOBJ oldFont = SelectObject(hdc, hFontBtn);
 
-    SetTextColor(hdc, RGB(255, 255, 255));
+    SetTextColor(hdc, m_hoverPrevBtn ? RGB(255, 255, 255) : EasyPicTheme::kText);
     DrawTextW(hdc, L"◀ 이전", -1, &m_rcPrevBtn, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    SetTextColor(hdc, m_hoverNextBtn ? RGB(255, 255, 255) : EasyPicTheme::kText);
     DrawTextW(hdc, L"다음 ▶", -1, &m_rcNextBtn, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     // 인덱스 카운터
     RECT rcCount = { m_rcNextBtn.right + MulDiv(6, dpi, 96), btnY, barX + barW - MulDiv(8, dpi, 96), btnY + btnH };
     wchar_t indexStr[64];
     swprintf_s(indexStr, L"%d / %d", curIdx + 1, totalCount);
-    SetTextColor(hdc, RGB(210, 210, 210));
+    SetTextColor(hdc, EasyPicTheme::kSub);
     DrawTextW(hdc, indexStr, -1, &rcCount, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     SelectObject(hdc, oldFont);
@@ -2305,11 +2307,11 @@ void MainWindow::DrawToast(HDC hdc, const RECT& rcClient) {
     int boxX = (clientW - boxW) / 2;
     int boxY = std::max((int)MulDiv(20, dpi, 96), clientH - boxH - bottomMargin);
 
-    HBRUSH hbrBg = CreateSolidBrush(RGB(26, 30, 36));
-    HPEN hPen = CreatePen(PS_SOLID, 1, RGB(70, 145, 240));
+    HBRUSH hbrBg = CreateSolidBrush(EasyPicTheme::kWhite);
+    HPEN hPen = CreatePen(PS_SOLID, 1, EasyPicTheme::kBorder);
     HGDIOBJ oldBr = SelectObject(hdc, hbrBg);
     HGDIOBJ oldPen = SelectObject(hdc, hPen);
-    RoundRect(hdc, boxX, boxY, boxX + boxW, boxY + boxH, MulDiv(10, dpi, 96), MulDiv(10, dpi, 96));
+    Rectangle(hdc, boxX, boxY, boxX + boxW, boxY + boxH);
     SelectObject(hdc, oldPen);
     SelectObject(hdc, oldBr);
     DeleteObject(hPen);
@@ -2317,7 +2319,7 @@ void MainWindow::DrawToast(HDC hdc, const RECT& rcClient) {
 
     RECT rcText = { boxX + padX, boxY + padY, boxX + boxW - padX, boxY + boxH - padY };
     SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, RGB(240, 244, 250));
+    SetTextColor(hdc, EasyPicTheme::kText);
     DrawTextW(hdc, m_toastText.c_str(), -1, &rcText, DT_CENTER | DT_VCENTER | DT_WORDBREAK | DT_NOPREFIX);
 
     SelectObject(hdc, oldFont);

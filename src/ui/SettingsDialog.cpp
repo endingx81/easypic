@@ -1,5 +1,6 @@
 #include "SettingsDialog.h"
 #include "FileAssociation.h"
+#include "Theme.h"
 
 AppConfig* SettingsDialog::s_pConfig = nullptr;
 HWND SettingsDialog::s_hTabPages[2] = { nullptr, nullptr };
@@ -21,7 +22,7 @@ INT_PTR SettingsDialog::Show(HWND hWndParent, AppConfig& config) {
 INT_PTR CALLBACK SettingsDialog::TabPageProc(HWND hPage, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     switch (uMsg) {
     case WM_INITDIALOG:
-        EnableThemeDialogTexture(hPage, ETDT_ENABLETAB);
+        EasyPicTheme::StyleDialog(hPage);
         return TRUE;
 
     case WM_COMMAND: {
@@ -74,6 +75,10 @@ void SettingsDialog::InitTabControl(HWND hDlg) {
     tie.pszText = (LPWSTR)L"뷰어 기본 동작";
     TabCtrl_InsertItem(hTab, 1, &tie);
 
+    // clearMax v1.46 탭 스타일 (선택 볼드 + '|' 구분선). 패딩이 행 높이에
+    // 영향을 주므로 페이지 배치(AdjustRect) 전에 적용한다.
+    EasyPicTheme::StyleControl(hTab);
+
     HINSTANCE hInst = GetModuleHandleW(nullptr);
     s_hTabPages[0] = CreateDialogW(hInst, MAKEINTRESOURCEW(IDD_SETTINGS_TAB_ASSOC), hDlg, TabPageProc);
     s_hTabPages[1] = CreateDialogW(hInst, MAKEINTRESOURCEW(IDD_SETTINGS_TAB_VIEWER), hDlg, TabPageProc);
@@ -98,6 +103,10 @@ void SettingsDialog::InitTabControl(HWND hDlg) {
 void SettingsDialog::SwitchTab(int tabIndex) {
     if (tabIndex < 0 || tabIndex >= 2) return;
     s_currentTab = tabIndex;
+    if (s_hTabPages[0]) {
+        HWND hTab = GetDlgItem(GetParent(s_hTabPages[0]), IDC_TAB_SETTINGS);
+        if (hTab) InvalidateRect(hTab, nullptr, FALSE);
+    }
     for (int i = 0; i < 2; ++i) {
         if (s_hTabPages[i]) {
             ShowWindow(s_hTabPages[i], (i == tabIndex) ? SW_SHOW : SW_HIDE);
@@ -108,9 +117,10 @@ void SettingsDialog::SwitchTab(int tabIndex) {
 INT_PTR CALLBACK SettingsDialog::DialogProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     switch (uMsg) {
     case WM_INITDIALOG: {
-        EnableThemeDialogTexture(hDlg, ETDT_ENABLETAB);
+        EasyPicTheme::StyleDialog(hDlg);
         InitTabControl(hDlg);
         InitControls(hDlg);
+        EasyPicTheme::StyleTree(hDlg);
         return TRUE;
     }
     case WM_NOTIFY: {

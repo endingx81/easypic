@@ -563,3 +563,9 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
 - 단일 인스턴스 앱은 설치 중 실행되면 설정 창을 띄울 수 있으므로, 설치 중 앱을 실행해 검증/등록하는 방식은 금지한다. 검증은 --selftest 같은 창 없는 모드로 한다.
 - 이 규칙은 모든 프로그램 공통이다. (EasyCapture v1.0.0에서 설치 완료 전에 프로그램 창이 먼저 떠서 사용자가 지적함 — 반복되는 문제라 공통사항으로 기록)
 - **easyinstall의 `--register`/`--unregister` 자동 호출은 기본 꺼짐(opt-in)이다 (2026-12-31 사용자 결정, easyinstall v1.0.12).** 파일 연결·셸 메뉴 등록이 필요한 프로그램만 패키징 시 `package_dist.ps1 -Register`(또는 easyinstall CLI `--register 1`, GUI 체크박스)로 켠다. opt-in 현황: clearMax·easypic·easyzip(파일 연결/셸 메뉴), easycapture(시작프로그램 경로 갱신/해제), easyplayer(--unregister 파일 연결 정리). 나머지는 호출하지 않는다. 그래도 프로그램 진입부에서 `--register`/`--unregister`를 창 없이 처리하는 무음 처리는 방어선으로 유지한다.
+
+## 디자인 기준 clearMax v1.46 + v1.4.13 배포 (2027-01-01)
+- EasyPic UI는 clearMax v1.46 기준: 흰 배경, 네모 모서리(반경 0~2px), 버튼·카드 그림자 없음, 옅은 테두리, 주요 버튼 파랑, 체크박스 파랑, 선택 탭은 배경 없이 볼드+탭 사이 | 구분선. 테마는 `src/ui/Theme.h` 한 곳에서 처리한다.
+- 일괄 변환 창 라벨 잘림 수정: 특정 축 라디오 폭 170→195, 좌우/상하 반전 체크박스 폭 120→150/145로 넓힘. 캡처 검증 시 라벨 끝 글자 잘림을 확대해 확인할 것.
+- v1.4.13: 빌드·실앱 캡처(메인/설정 2탭/콤보/EXIF/일괄변환)·호버 깜빡임 없음 확인, `package_dist.ps1 -Register`로 Setup.exe+zip 패키징, programs 배포·라이브 확인 완료.
+- deploy_programs.ps1 stale-clean 주의: 수동 등록 파일(NotiRelay·DroidPod·DesktopMCP·EasyCapture)을 지우던 사고가 있어, 서버 manual-files.json과 라이브 index/versions 참조 중 스크립트 비관리 파일을 보존하고 versions.json 비관리 항목을 병합하도록 수정함 (2027-01-01).

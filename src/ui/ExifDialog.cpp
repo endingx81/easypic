@@ -1,4 +1,5 @@
 #include "ExifDialog.h"
+#include "Theme.h"
 
 HWND ExifDialog::s_hDlg = nullptr;
 HWND ExifDialog::s_hWndParent = nullptr;
@@ -52,9 +53,10 @@ INT_PTR CALLBACK ExifDialog::DialogProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPA
     switch (uMsg) {
     case WM_INITDIALOG: {
         s_hDlg = hDlg;
-        EnableThemeDialogTexture(hDlg, ETDT_ENABLETAB);
+        EasyPicTheme::StyleDialog(hDlg);
         InitListView(hDlg);
         LoadData(hDlg);
+        EasyPicTheme::StyleTree(hDlg);
         return TRUE;
     }
     case WM_COMMAND: {

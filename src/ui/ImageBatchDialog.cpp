@@ -1,8 +1,9 @@
-#include "ImageBatchDialog.h"
+﻿#include "ImageBatchDialog.h"
 #include "MainWindow.h"
 #include "ImageEngine.h"
 #include "CustomImageDecoders.h"
 #include "FileList.h"
+#include "Theme.h"
 #include <commctrl.h>
 #include <commdlg.h>
 #include <shlobj.h>
@@ -241,7 +242,7 @@ bool ImageBatchDialog::Create(HWND hWndOwner, const std::wstring& currentPath) {
     wcex.lpfnWndProc = StaticWndProc;
     wcex.hInstance = hInstance;
     wcex.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wcex.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    wcex.hbrBackground = EasyPicTheme::WhiteBrush();
     wcex.lpszClassName = L"EasyPic_BatchEditor";
     wcex.hIcon = LoadIconW(hInstance, MAKEINTRESOURCEW(IDI_APP_ICON));
     RegisterClassExW(&wcex);
@@ -260,8 +261,8 @@ bool ImageBatchDialog::Create(HWND hWndOwner, const std::wstring& currentPath) {
     // 밝은 색상 타이틀바 적용
     BOOL darkMode = FALSE;
     DwmSetWindowAttribute(m_hWnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &darkMode, sizeof(darkMode));
-    COLORREF captionColor = RGB(242, 243, 245);
-    COLORREF textColor = RGB(25, 25, 25);
+    COLORREF captionColor = EasyPicTheme::kWhite;
+    COLORREF textColor = EasyPicTheme::kText;
     DwmSetWindowAttribute(m_hWnd, 35 /* DWMWA_CAPTION_COLOR */, &captionColor, sizeof(captionColor));
     DwmSetWindowAttribute(m_hWnd, 36 /* DWMWA_TEXT_COLOR */, &textColor, sizeof(textColor));
 
@@ -373,15 +374,15 @@ void ImageBatchDialog::InitControls() {
     // 1-1. 비율
     m_hRadPct = CreateWindowExW(0, L"BUTTON", L"비율 (Percent):", WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON | WS_GROUP,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_RAD_RESIZE_PCT, hInst, nullptr);
-    m_hEdtPct = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"50", WS_CHILD | WS_VISIBLE | ES_NUMBER,
+    m_hEdtPct = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"50", WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_MULTILINE,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_EDT_PCT, hInst, nullptr);
 
     // 1-2. 직접 해상도 입력 (가로세로 비율 유지 연동)
     m_hRadExact = CreateWindowExW(0, L"BUTTON", L"직접 해상도 입력:", WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_RAD_RESIZE_EXACT, hInst, nullptr);
-    m_hEdtWidth = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"1920", WS_CHILD | WS_VISIBLE | ES_NUMBER,
+    m_hEdtWidth = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"1920", WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_MULTILINE,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_EDT_WIDTH, hInst, nullptr);
-    m_hEdtHeight = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"1080", WS_CHILD | WS_VISIBLE | ES_NUMBER,
+    m_hEdtHeight = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"1080", WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_MULTILINE,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_EDT_HEIGHT, hInst, nullptr);
     m_hChkAspect = CreateWindowExW(0, L"BUTTON", L"가로세로 비율 유지", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_CHK_ASPECT, hInst, nullptr);
@@ -397,7 +398,7 @@ void ImageBatchDialog::InitControls() {
     SendMessageW(m_hCmbAxis, CB_ADDSTRING, 0, (LPARAM)L"짧은 축(Short edge) 기준");
     SendMessageW(m_hCmbAxis, CB_SETCURSEL, 0, 0);
 
-    m_hEdtAxis = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"1920", WS_CHILD | WS_VISIBLE | ES_NUMBER,
+    m_hEdtAxis = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"1920", WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_MULTILINE,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_EDT_AXIS, hInst, nullptr);
 
     Button_SetCheck(m_hRadExact, BST_CHECKED);
@@ -429,7 +430,7 @@ void ImageBatchDialog::InitControls() {
     SendMessageW(m_hCmbFormat, CB_ADDSTRING, 0, (LPARAM)L"TIFF 무손실 (.tif)");
     SendMessageW(m_hCmbFormat, CB_SETCURSEL, 0, 0);
 
-    m_hEdtQuality = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"90", WS_CHILD | WS_VISIBLE | ES_NUMBER,
+    m_hEdtQuality = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"90", WS_CHILD | WS_VISIBLE | ES_NUMBER | ES_MULTILINE,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_EDT_QUALITY, hInst, nullptr);
 
     // 4. 저장 위치
@@ -437,7 +438,7 @@ void ImageBatchDialog::InitControls() {
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_RAD_DEST_SAME, hInst, nullptr);
     m_hRadDestCustom = CreateWindowExW(0, L"BUTTON", L"지정한 폴더에 저장:", WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_RAD_DEST_CUSTOM, hInst, nullptr);
-    m_hEdtDestPath = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
+    m_hEdtDestPath = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL | ES_MULTILINE,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_EDT_DEST_PATH, hInst, nullptr);
     m_hBtnDestBrowse = CreateWindowExW(0, L"BUTTON", L"찾아보기...", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_BTN_DEST_BROWSE, hInst, nullptr);
@@ -448,17 +449,17 @@ void ImageBatchDialog::InitControls() {
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_RAD_NAME_ORIG, hInst, nullptr);
     m_hRadNamePrefix = CreateWindowExW(0, L"BUTTON", L"접두사 (앞에 붙이기):", WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_RAD_NAME_PREFIX, hInst, nullptr);
-    m_hEdtPrefix = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"edit_", WS_CHILD | WS_VISIBLE,
+    m_hEdtPrefix = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"edit_", WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_AUTOHSCROLL,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_EDT_PREFIX, hInst, nullptr);
 
     m_hRadNameSuffix = CreateWindowExW(0, L"BUTTON", L"접미사 (뒤에 붙이기):", WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_RAD_NAME_SUFFIX, hInst, nullptr);
-    m_hEdtSuffix = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"_edit", WS_CHILD | WS_VISIBLE,
+    m_hEdtSuffix = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"_edit", WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_AUTOHSCROLL,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_EDT_SUFFIX, hInst, nullptr);
 
     m_hRadNameSeq = CreateWindowExW(0, L"BUTTON", L"일련번호 매기기:", WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_RAD_NAME_SEQ, hInst, nullptr);
-    m_hEdtSeqBase = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"사진_", WS_CHILD | WS_VISIBLE,
+    m_hEdtSeqBase = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"사진_", WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_AUTOHSCROLL,
         0, 0, 0, 0, m_hWnd, (HMENU)IDC_BATCH_EDT_SEQ_BASE, hInst, nullptr);
 
     Button_SetCheck(m_hRadNameSuffix, BST_CHECKED);
@@ -482,6 +483,8 @@ void ImageBatchDialog::InitControls() {
     }, (LPARAM)m_hFont);
 
     SendMessageW(m_hBtnConvertAll, WM_SETFONT, (WPARAM)m_hFontBold, TRUE);
+    // clearMax v1.46 테마 적용 (흰 배경/네모/파란 체크 등)
+    EasyPicTheme::StyleTree(m_hWnd);
     UpdateOptionControlsEnableState();
 }
 
@@ -544,15 +547,15 @@ void ImageBatchDialog::UpdateLayout(int width, int height) {
     curY += editH + groupPad / 2;
 
     // 1-3. 특정 축 기준
-    MoveWindow(m_hRadAxis, rightX + pad, curY, MulDiv(170, dpi, 96), editH, TRUE);
-    MoveWindow(m_hCmbAxis, rightX + pad + MulDiv(175, dpi, 96), curY, MulDiv(150, dpi, 96), editH * 6, TRUE);
-    MoveWindow(m_hEdtAxis, rightX + pad + MulDiv(330, dpi, 96), curY, MulDiv(65, dpi, 96), editH, TRUE);
+    MoveWindow(m_hRadAxis, rightX + pad, curY, MulDiv(195, dpi, 96), editH, TRUE);
+    MoveWindow(m_hCmbAxis, rightX + pad + MulDiv(200, dpi, 96), curY, MulDiv(150, dpi, 96), editH * 6, TRUE);
+    MoveWindow(m_hEdtAxis, rightX + pad + MulDiv(355, dpi, 96), curY, MulDiv(65, dpi, 96), editH, TRUE);
     curY += editH + groupPad * 2;
 
     // [그룹 2: 회전 및 반전]
     MoveWindow(m_hCmbRotate, rightX, curY, MulDiv(220, dpi, 96), editH * 6, TRUE);
-    MoveWindow(m_hChkFlipH, rightX + MulDiv(230, dpi, 96), curY, MulDiv(120, dpi, 96), editH, TRUE);
-    MoveWindow(m_hChkFlipV, rightX + MulDiv(355, dpi, 96), curY, MulDiv(120, dpi, 96), editH, TRUE);
+    MoveWindow(m_hChkFlipH, rightX + MulDiv(230, dpi, 96), curY, MulDiv(150, dpi, 96), editH, TRUE);
+    MoveWindow(m_hChkFlipV, rightX + MulDiv(385, dpi, 96), curY, MulDiv(145, dpi, 96), editH, TRUE);
     curY += editH + groupPad * 2;
 
     // [그룹 3: 파일 포맷 및 화질]
@@ -1084,12 +1087,10 @@ void ImageBatchDialog::RenderPreview(HDC hdc) {
 void ImageBatchDialog::RenderSinglePreview(HDC hdc, const RECT& rc, const wchar_t* title, HBITMAP hBmp, const std::wstring& subInfo) {
     if (rc.right <= rc.left || rc.bottom <= rc.top) return;
 
-    HBRUSH hbrBg = (HBRUSH)(COLOR_BTNFACE + 1);
-    FillRect(hdc, &rc, hbrBg);
+    FillRect(hdc, &rc, EasyPicTheme::WhiteBrush());
 
     RECT rcBox = rc;
-    InflateRect(&rcBox, -2, -2);
-    HPEN hBoxPen = CreatePen(PS_SOLID, 1, RGB(215, 218, 222));
+    HPEN hBoxPen = CreatePen(PS_SOLID, 1, EasyPicTheme::kCardBorder);
     HGDIOBJ oldBoxPen = SelectObject(hdc, hBoxPen);
     HGDIOBJ oldBoxBrush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
     Rectangle(hdc, rcBox.left, rcBox.top, rcBox.right, rcBox.bottom);
@@ -1099,7 +1100,7 @@ void ImageBatchDialog::RenderSinglePreview(HDC hdc, const RECT& rc, const wchar_
 
     // 헤더 타이틀 영역
     SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, RGB(25, 25, 25));
+    SetTextColor(hdc, EasyPicTheme::kText);
     SelectObject(hdc, m_hFontBold);
 
     RECT rcTitle = rc;
@@ -1111,7 +1112,7 @@ void ImageBatchDialog::RenderSinglePreview(HDC hdc, const RECT& rc, const wchar_
     // 우측 서브 인포 텍스트
     if (!subInfo.empty()) {
         SelectObject(hdc, m_hFont);
-        SetTextColor(hdc, RGB(80, 80, 80));
+        SetTextColor(hdc, EasyPicTheme::kSub);
         RECT rcSub = rc;
         rcSub.right -= 12;
         rcSub.top += 8;
@@ -1121,7 +1122,7 @@ void ImageBatchDialog::RenderSinglePreview(HDC hdc, const RECT& rc, const wchar_
 
     if (!hBmp) {
         SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, RGB(140, 140, 140));
+        SetTextColor(hdc, EasyPicTheme::kSub);
         SelectObject(hdc, m_hFont);
         RECT rcText = rc;
         rcText.top += 30;
@@ -1496,10 +1497,37 @@ LRESULT ImageBatchDialog::HandleMessage(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
         return 0;
     }
 
+    case WM_ERASEBKGND:
+        return 1; // WM_PAINT 더블 버퍼링에서 흰 배경까지 그린다
+
+    case WM_CTLCOLORSTATIC:
+    case WM_CTLCOLOREDIT:
+    case WM_CTLCOLORLISTBOX:
+    case WM_CTLCOLORBTN:
+    case WM_CTLCOLORSCROLLBAR:
+        if (HBRUSH hbr = EasyPicTheme::HandleCtlColor(uMsg, wParam, lParam)) {
+            return (LRESULT)hbr;
+        }
+        break;
+
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC hdc = BeginPaint(hWnd, &ps);
-        RenderPreview(hdc);
+        RECT rcClient = {};
+        GetClientRect(hWnd, &rcClient);
+        int cw = rcClient.right - rcClient.left;
+        int ch = rcClient.bottom - rcClient.top;
+        if (cw > 0 && ch > 0) {
+            HDC hdcMem = CreateCompatibleDC(hdc);
+            HBITMAP hbmMem = CreateCompatibleBitmap(hdc, cw, ch);
+            HGDIOBJ oldBm = SelectObject(hdcMem, hbmMem);
+            FillRect(hdcMem, &rcClient, EasyPicTheme::WhiteBrush());
+            RenderPreview(hdcMem);
+            BitBlt(hdc, 0, 0, cw, ch, hdcMem, 0, 0, SRCCOPY);
+            SelectObject(hdcMem, oldBm);
+            DeleteObject(hbmMem);
+            DeleteDC(hdcMem);
+        }
         EndPaint(hWnd, &ps);
         return 0;
     }
