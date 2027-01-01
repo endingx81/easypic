@@ -569,3 +569,7 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
 - 일괄 변환 창 라벨 잘림 수정: 특정 축 라디오 폭 170→195, 좌우/상하 반전 체크박스 폭 120→150/145로 넓힘. 캡처 검증 시 라벨 끝 글자 잘림을 확대해 확인할 것.
 - v1.4.13: 빌드·실앱 캡처(메인/설정 2탭/콤보/EXIF/일괄변환)·호버 깜빡임 없음 확인, `package_dist.ps1 -Register`로 Setup.exe+zip 패키징, programs 배포·라이브 확인 완료.
 - deploy_programs.ps1 stale-clean 주의: 수동 등록 파일(NotiRelay·DroidPod·DesktopMCP·EasyCapture)을 지우던 사고가 있어, 서버 manual-files.json과 라이브 index/versions 참조 중 스크립트 비관리 파일을 보존하고 versions.json 비관리 항목을 병합하도록 수정함 (2027-01-01).
+
+## v1.4.14 체크박스 체크 글리프 교체 (2027-01-02)
+- Theme.h DrawCheckRadio: 파란 채움 유지, 손으로 그린 흰 체크 선을 Segoe MDL2 Assets 체크 글리프 U+E73E(흰색·중앙·ClearType)로 교체. 중간 상태 U+E73C, 라디오 원 점은 그대로, 렌더링 보호(더블 버퍼링) 유지.
+- 검증: Release x64 빌드, 격리 복사본 실앱 캡처(메인/환경설정)+확대본으로 체크 모양 직접 확인. 패키징은 EasyPic.exe+EasyPicShell.dll 스테이징, `package_dist.ps1 -Register` opt-in 유지. Setup 2,550,853 bytes SHA256 bbac313b..., zip 2,314,595 bytes 5755d65b.... programs 배포(최신 index/versions 병합, 수동 파일 보존, 구버전 삭제, chmod 644, 라이브 200·크기·해시 확인). 설치·실기 확인은 사용자 몫.

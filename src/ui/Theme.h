@@ -150,7 +150,8 @@ inline void DrawPush(HWND hWnd, HDC hdc, const RECT& rc, const State* st) {
 inline void DrawCheckRadio(HWND hWnd, HDC hdc, const RECT& rc, const State* st, bool radio) {
     FillRect(hdc, &rc, WhiteBrush());
     bool enabled = IsWindowEnabled(hWnd) != FALSE;
-    bool checked = SendMessageW(hWnd, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    LRESULT state = SendMessageW(hWnd, BM_GETCHECK, 0, 0);
+    bool checked = state == BST_CHECKED || state == BST_INDETERMINATE;
     int box = Scale(hWnd, 16);
     int boxY = rc.top + ((rc.bottom - rc.top) - box) / 2;
     RECT rcBox = { rc.left + 1, boxY, rc.left + 1 + box, boxY + box };
@@ -184,17 +185,28 @@ inline void DrawCheckRadio(HWND hWnd, HDC hdc, const RECT& rc, const State* st, 
         if (checked) {
             FillSquare(hdc, rcBox, enabled ? kBlue : kDisabledText,
                        enabled ? kBlue : kDisabledText);
-            int w = Scale(hWnd, 2);
-            if (w < 2) w = 2;
-            HPEN hPen = CreatePen(PS_SOLID, w, kWhite);
-            HGDIOBJ oldPen = SelectObject(hdc, hPen);
-            int x0 = rcBox.left, y0 = rcBox.top;
-            int s = box;
-            MoveToEx(hdc, x0 + s * 22 / 100, y0 + s * 52 / 100, nullptr);
-            LineTo(hdc, x0 + s * 42 / 100, y0 + s * 72 / 100);
-            LineTo(hdc, x0 + s * 78 / 100, y0 + s * 28 / 100);
-            SelectObject(hdc, oldPen);
-            DeleteObject(hPen);
+            // Check mark: Windows glyph (Segoe MDL2 Assets
+            // CheckMark U+E73E), not a hand-drawn polyline.
+            HFONT glyphFont = CreateFontW(-box, 0, 0, 0, FW_NORMAL,
+                                          FALSE, FALSE, FALSE,
+                                          DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                          CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                          DEFAULT_PITCH | FF_DONTCARE,
+                                          L"Segoe MDL2 Assets");
+            if (glyphFont) {
+                HGDIOBJ oldFont = SelectObject(hdc, glyphFont);
+                int oldBk = SetBkMode(hdc, TRANSPARENT);
+                COLORREF oldColor = SetTextColor(hdc, kWhite);
+                const wchar_t* glyph = state == BST_CHECKED
+                    ? L"\uE73E" : L"\uE73C";
+                RECT glyphRc = rcBox;
+                DrawTextW(hdc, glyph, 1, &glyphRc,
+                          DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                SetTextColor(hdc, oldColor);
+                SetBkMode(hdc, oldBk);
+                SelectObject(hdc, oldFont);
+                DeleteObject(glyphFont);
+            }
         } else {
             FillSquare(hdc, rcBox, kWhite, st->hover && enabled ? kSub : kBorder);
         }
